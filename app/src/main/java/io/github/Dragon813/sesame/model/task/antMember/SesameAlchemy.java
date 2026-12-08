@@ -56,14 +56,14 @@ public class SesameAlchemy {
             if (doAlchemy || doSign) {
                 alchemy(doSign, doAlchemy);
             }
-            if (doGoldenBean || doExchange) {
-                goldenBean(doGoldenBean, goldenBeanList, doExchange, dailyLimit, reserveZml);
+            if (doGoldenBean || zhimaGameEnabled || doExchange) {
+                goldenBean(doGoldenBean, zhimaGameEnabled, goldenBeanList, doExchange, dailyLimit, reserveZml);
             }
             if (doPointBox) {
                 pointTreasureBox();
             }
         } catch (Throwable t) {
-            Log.i(TAG, "run err:");
+            Log.error(TAG, "run err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -94,7 +94,7 @@ public class SesameAlchemy {
                 Log.other("芝麻积分🎁宝箱#获得[" + (openData != null ? openData.optInt("rewardAmount", data.optInt("rewardAmount", 0)) : data.optInt("rewardAmount", 0)) + "芝麻粒]");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "pointTreasureBox err:");
+            Log.error(TAG, "pointTreasureBox err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -133,7 +133,7 @@ public class SesameAlchemy {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "alchemy err:");
+            Log.error(TAG, "alchemy err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -179,7 +179,7 @@ public class SesameAlchemy {
             }
             return false;
         } catch (Throwable t) {
-            Log.i(TAG, "alchemySign err:");
+            Log.error(TAG, "alchemySign err:");
             Log.printStackTrace(TAG, t);
             return false;
         }
@@ -225,7 +225,7 @@ public class SesameAlchemy {
             }
             return true;
         } catch (Throwable t) {
-            Log.i(TAG, "timeLimitedTask err:");
+            Log.error(TAG, "timeLimitedTask err:");
             Log.printStackTrace(TAG, t);
             return false;
         }
@@ -322,7 +322,7 @@ public class SesameAlchemy {
                 Log.i(TAG, "已满级#本轮炼金[" + done + "次]后停止");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "doAlchemyLoop err:");
+            Log.error(TAG, "doAlchemyLoop err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -359,7 +359,7 @@ public class SesameAlchemy {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "useAlchemyItems err:");
+            Log.error(TAG, "useAlchemyItems err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -380,7 +380,7 @@ public class SesameAlchemy {
                     + (levelUpCount > 0 ? "#升级[" + levelUpCount + "级→lv" + level + "]" : "")
                     + "#金币余额[" + goldBalance + "]#芝麻粒余额[" + zmlBalance + "]");
         } catch (Throwable t) {
-            Log.i(TAG, "summaryAlchemy err:");
+            Log.error(TAG, "summaryAlchemy err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -420,7 +420,7 @@ public class SesameAlchemy {
             }
             return true;
         } catch (Throwable t) {
-            Log.i(TAG, "claimStageAward err:");
+            Log.error(TAG, "claimStageAward err:");
             Log.printStackTrace(TAG, t);
             return false;
         }
@@ -429,9 +429,9 @@ public class SesameAlchemy {
     // ==================== 炼金金豆夺宝（bizType=ZHIMA） ====================
 
     /**
-     * 炼金入口金豆夺宝：金豆苗收取 + 签到 + 任务（黑名单与农场金豆夺宝共用） + 芝麻粒换金豆
+     * 炼金入口金豆夺宝：金豆苗收取 + 签到 + 任务（黑名单与农场金豆夺宝共用） + 小游戏 + 芝麻粒换金豆
      */
-    private static void goldenBean(boolean doTask, Set<String> goldenBeanList, boolean doExchange, int dailyLimit, int reserveZml) {
+    private static void goldenBean(boolean doTask, boolean doGame, Set<String> goldenBeanList, boolean doExchange, int dailyLimit, int reserveZml) {
         try {
             JSONObject index = new JSONObject(GoldenBeanRpcCall.index(GoldenBeanRpcCall.BIZ_TYPE_ZHIMA, GoldenBeanRpcCall.SOURCE_ZHIMA, GoldenBeanRpcCall.VERSION_ZHIMA));
             TimeUtil.sleep(500);
@@ -455,10 +455,10 @@ public class SesameAlchemy {
                     }
                     TimeUtil.sleep(500);
                 }
-                // 任务列表（scene=GOLDEN_BEAN_ZHIMA_LIST）
-                if (index.has("taskList")) {
-                    doTaskList(index.optJSONArray("taskList"), goldenBeanList);
-                }
+            }
+            // 任务列表（scene=GOLDEN_BEAN_ZHIMA_LIST）：常规任务受 doTask 控制，ZHIMA_youxi_* 小游戏受 doGame 控制
+            if ((doTask || doGame) && index.has("taskList")) {
+                doTaskList(index.optJSONArray("taskList"), goldenBeanList, doTask, doGame);
             }
 
             // 芝麻粒换金豆
@@ -466,7 +466,7 @@ public class SesameAlchemy {
                 exchangeManure(index.optJSONObject("manureExchangeInfo"), dailyLimit, reserveZml);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "goldenBean err:");
+            Log.error(TAG, "goldenBean err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -495,7 +495,7 @@ public class SesameAlchemy {
             Status.flagToday("BlackList::initAlchemyGB");
             Log.record("同步任务🉑炼金金豆任务列表(与农场金豆共用黑名单)");
         } catch (Throwable t) {
-            Log.i(TAG, "syncGoldenBeanTaskList err:");
+            Log.error(TAG, "syncGoldenBeanTaskList err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -536,7 +536,7 @@ public class SesameAlchemy {
             Log.other("炼金金豆🎁每日签到#获得[" + awardCount + "金豆]");
             return true;
         } catch (Throwable t) {
-            Log.i(TAG, "zhimaSign err:");
+            Log.error(TAG, "zhimaSign err:");
             Log.printStackTrace(TAG, t);
             return false;
         }
@@ -546,10 +546,12 @@ public class SesameAlchemy {
      * 炼金金豆任务列表：遍历任务，黑名单任务仅领取，TODO 任务先 finishTask 再 receiveTaskAward。
      * 当日已尝试的任务打标防重复请求（二方换量任务无法RPC完成，避免每轮报错刷屏）。
      */
-    private static void doTaskList(JSONArray taskList, Set<String> goldenBeanList) {
+    private static void doTaskList(JSONArray taskList, Set<String> goldenBeanList, boolean doTask, boolean doGame) {
         if (taskList == null) {
             return;
         }
+        // taskId -> [sceneCode, title]，交给 TaskAlternative 执行后回查领奖
+        java.util.Map<String, String[]> delegatedGameTasks = new java.util.LinkedHashMap<>();
         for (int i = 0; i < taskList.length(); i++) {
             try {
                 JSONObject task = taskList.optJSONObject(i);
@@ -564,25 +566,87 @@ public class SesameAlchemy {
                 if (title.isEmpty()) {
                     title = taskType;
                 }
+                String desc = taskDisplayConfig == null ? "" : taskDisplayConfig.optString("desc");
+                String targetUrl = taskDisplayConfig == null ? "" : taskDisplayConfig.optString("targetUrl");
+                int rightsTimes = task.optInt("rightsTimes", 0);
+                int rightsTimesLimit = task.optInt("rightsTimesLimit", 0);
 
-                // 黑名单任务跳过，仅领取
-                if (goldenBeanList != null && goldenBeanList.contains(title)) {
-                    if ("FINISHED".equals(taskStatus) || "COMPLETED".equals(taskStatus) || "TO_RECEIVE".equals(taskStatus)) {
+                // 小游戏任务（ZHIMA_youxi_*）：与金豆夺宝一致，统一交给 TaskAlternative
+                if (taskType.startsWith("ZHIMA_youxi_")) {
+                    // 未开启「芝麻信用 | 金豆夺宝小游戏」时跳过，避免对游戏任务发无效 finishTask
+                    if (!doGame) {
+                        continue;
+                    }
+                    int limit = Math.max(1, rightsTimesLimit);
+                    if ("RECEIVED".equals(taskStatus)) {
+                        continue;
+                    }
+                    // 已达标/待领取时直接领奖，无需重复上报
+                    if ("FINISHED".equals(taskStatus) || "COMPLETED".equals(taskStatus)
+                            || "TO_RECEIVE".equals(taskStatus) || rightsTimes >= limit) {
                         receiveTaskAward(sceneCode, taskType, title);
+                        TimeUtil.sleep(500);
+                        continue;
+                    }
+                    String channel = channelFromTargetUrl(taskDisplayConfig);
+                    if (channel.isEmpty() || "lianjin".equals(channel)) {
+                        channel = ZHIMA_GAME_CHANNEL;
+                    }
+                    Log.i("炼金金豆🎮[" + title + "]状态=" + taskStatus
+                            + " 进度=" + rightsTimes + "/" + limit
+                            + " 奖励=" + task.optString("awardCount"));
+                    if (TaskAlternative.handleGameTask(buildZhimaGameTask(task, sceneCode, taskType, title,
+                            desc, targetUrl, taskStatus, rightsTimes, limit, channel))) {
+                        delegatedGameTasks.put(taskType, new String[]{sceneCode, title});
+                    } else {
+                        String unknownFlag = "SesameAlchemy::gameUnknown_" + taskType;
+                        if (!Status.hasFlagToday(unknownFlag)) {
+                            Log.i("炼金金豆🎮[" + title + "]#未提供可模拟的跳转链接，跳过");
+                            Status.flagToday(unknownFlag);
+                        }
+                    }
+                    TimeUtil.sleep(500);
+                    continue;
+                }
+
+                // 仅跑小游戏模式（未开「炼金金豆 | 任务签到领奖」）时不处理常规任务
+                if (!doTask) {
+                    continue;
+                }
+                boolean claimable = "FINISHED".equals(taskStatus) || "COMPLETED".equals(taskStatus)
+                        || "TO_RECEIVE".equals(taskStatus);
+                TaskAlternative.GameTask gameTask = buildZhimaGameTask(task, sceneCode, taskType, title,
+                        desc, targetUrl, taskStatus, rightsTimes, rightsTimesLimit,
+                        channelFromTargetUrl(taskDisplayConfig));
+                // 黑名单任务跳过（游戏/跳转第三方任务由 TaskAlternative 执行一次后跳过）
+                if (goldenBeanList != null && goldenBeanList.contains(title)) {
+                    if (claimable) {
+                        receiveTaskAward(sceneCode, taskType, title);
+                    } else if (TaskAlternative.handleGameTask(gameTask)) {
+                        delegatedGameTasks.put(taskType, new String[]{sceneCode, title});
                     }
                     continue;
                 }
                 if ("RECEIVED".equals(taskStatus)) {
                     continue;
                 }
-                if ("FINISHED".equals(taskStatus)) {
+                if (claimable) {
                     receiveTaskAward(sceneCode, taskType, title);
+                    continue;
+                }
+                // 游戏小程序 / 第三方跳转任务统一交给 TaskAlternative；普通任务继续 finishTask
+                boolean isGameZh = taskDisplayConfig != null && "GAME_ZH".equals(taskDisplayConfig.optString("type"));
+                boolean gameOrJumpTask = isGameZh
+                        || task.optString("taskPlayType", task.optString("taskProdPlayType"))
+                                .contains("CALL_APP_OUT_TASK")
+                        || targetUrl.contains("jumpAction=")
+                        || targetUrl.contains("external_task_param=");
+                if (gameOrJumpTask && TaskAlternative.handleGameTask(gameTask)) {
+                    delegatedGameTasks.put(taskType, new String[]{sceneCode, title});
                     continue;
                 }
                 if ("TODO".equals(taskStatus)) {
                     // 多次任务（rightsTimesLimit>1）一次补齐：逐档finishTask，否则只完成第一档
-                    int rightsTimes = task.optInt("rightsTimes", 0);
-                    int rightsTimesLimit = task.optInt("rightsTimesLimit", 0);
                     int remain = TaskAlternative.rightsTimesToDo(rightsTimes, rightsTimesLimit);
                     boolean anyDone = false;
                     for (int cnt = 0; cnt < remain; cnt++) {
@@ -599,10 +663,132 @@ public class SesameAlchemy {
                 }
                 TimeUtil.sleep(500);
             } catch (Throwable t) {
-                Log.i(TAG, "doTaskList err:");
+                Log.error(TAG, "doTaskList err:");
                 Log.printStackTrace(TAG, t);
             }
         }
+        if (!delegatedGameTasks.isEmpty()) {
+            pollAndReceiveDelegatedGames(delegatedGameTasks);
+        }
+    }
+
+    /** 构造金豆入口的统一下发描述（与农场金豆夺宝共用任务列表与黑名单）。 */
+    private static TaskAlternative.GameTask buildZhimaGameTask(JSONObject task, String sceneCode, String taskType,
+            String title, String desc, String targetUrl, String taskStatus, int rightsTimes, int rightsTimesLimit,
+            String channel) {
+        return new TaskAlternative.GameTask("GoldenBeansTaskList", title, desc, targetUrl, taskStatus)
+                .bizKey(taskType)
+                .rights(rightsTimes, rightsTimesLimit)
+                .taskRemain(Math.max(0, task.optInt("taskRequire", 0) - task.optInt("taskProgress", 0)))
+                .taskPlayType(task.optString("taskPlayType", task.optString("taskProdPlayType")))
+                .taskMode(task.optString("taskMode"))
+                .taskSceneCode(sceneCode)
+                .scene(sceneCode, GoldenBeanRpcCall.SOURCE_ZHIMA)
+                .version(GoldenBeanRpcCall.VERSION_ZHIMA)
+                .channel(channel);
+    }
+
+    /** 统一执行后回查 index，领取已结算的金豆奖励（最多 4 轮）。 */
+    private static void pollAndReceiveDelegatedGames(java.util.Map<String, String[]> delegated) {
+        for (int round = 1; round <= 4 && !delegated.isEmpty(); round++) {
+            TimeUtil.sleep(2000L);
+            try {
+                JSONObject jo = new JSONObject(GoldenBeanRpcCall.index(
+                        GoldenBeanRpcCall.BIZ_TYPE_ZHIMA, GoldenBeanRpcCall.SOURCE_ZHIMA, GoldenBeanRpcCall.VERSION_ZHIMA));
+                JSONArray taskList = jo.optJSONArray("taskList");
+                if (taskList == null) {
+                    return;
+                }
+                java.util.Iterator<java.util.Map.Entry<String, String[]>> it = delegated.entrySet().iterator();
+                while (it.hasNext()) {
+                    java.util.Map.Entry<String, String[]> entry = it.next();
+                    JSONObject found = null;
+                    for (int j = 0; j < taskList.length(); j++) {
+                        JSONObject candidate = taskList.optJSONObject(j);
+                        if (candidate != null && entry.getKey().equals(candidate.optString("taskId"))) {
+                            found = candidate;
+                            break;
+                        }
+                    }
+                    if (found == null) {
+                        it.remove();
+                        continue;
+                    }
+                    String status = found.optString("taskStatus");
+                    int times = found.optInt("rightsTimes", 0);
+                    int limit = Math.max(1, found.optInt("rightsTimesLimit", 1));
+                    Log.i("炼金金豆🔄回查[" + entry.getValue()[1] + "]第" + round + "轮 状态=" + status
+                            + " 进度=" + times + "/" + limit);
+                    if ("RECEIVED".equals(status)) {
+                        it.remove();
+                    } else if ("FINISHED".equals(status) || "COMPLETED".equals(status)
+                            || "TO_RECEIVE".equals(status) || times >= limit) {
+                        if (receiveTaskAward(entry.getValue()[0], entry.getKey(), entry.getValue()[1])) {
+                            it.remove();
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Log.error(TAG, "pollAndReceiveDelegatedGames err:");
+                Log.printStackTrace(TAG, t);
+                return;
+            }
+        }
+    }
+
+    /** 「芝麻信用 | 金豆夺宝小游戏」开关：控制 ZHIMA_youxi_* 小游戏任务是否上报/领取。 */
+    private static volatile boolean zhimaGameEnabled = false;
+
+    public static void setZhimaGameEnabled(boolean enabled) {
+        zhimaGameEnabled = enabled;
+    }
+
+    /** 炼金金豆小游戏上报渠道兜底值（优先使用任务卡片 targetUrl 里的 channel，如 zmxy_jdrwlb）。 */
+    private static final String ZHIMA_GAME_CHANNEL = "GOLDENBEAN_ZHIMA";
+
+    /**
+     * 从任务卡片 taskDisplayConfig.targetUrl 里取出拉起游戏时的 channel，例如
+     * alipays://platformapi/startapp?...&query=channel%3Dzmxy_jdrwlb → zmxy_jdrwlb。
+     * 游戏 SDK 上报进度时会把这个值放在 action_finish_channel / eventChannel 里，支付宝按它记账。
+     */
+    private static String channelFromTargetUrl(JSONObject config) {
+        if (config == null) {
+            return "";
+        }
+        String url = config.optString("targetUrl");
+        if (url == null || url.isEmpty()) {
+            return "";
+        }
+        String marker = "channel%3D";
+        int idx = url.indexOf(marker);
+        if (idx < 0) {
+            marker = "channel%3d";
+            idx = url.indexOf(marker);
+        }
+        if (idx < 0) {
+            marker = "channel=";
+            idx = url.indexOf(marker);
+        }
+        if (idx < 0) {
+            return "";
+        }
+        String rest = url.substring(idx + marker.length());
+        int end = rest.length();
+        int amp = rest.indexOf('&');
+        if (amp >= 0 && amp < end) {
+            end = amp;
+        }
+        int enc = rest.indexOf("%26");
+        if (enc >= 0 && enc < end) {
+            end = enc;
+        }
+        String ch = rest.substring(0, end);
+        try {
+            ch = java.net.URLDecoder.decode(ch, "UTF-8");
+        }
+        catch (Throwable ignored) {
+        }
+        return ch;
     }
 
     /**
@@ -635,7 +821,7 @@ public class SesameAlchemy {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "finishTask err:");
+            Log.error(TAG, "finishTask err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -655,7 +841,7 @@ public class SesameAlchemy {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "receiveTaskAward err:");
+            Log.error(TAG, "receiveTaskAward err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -682,7 +868,7 @@ public class SesameAlchemy {
             int remainQuota = exchangeInfo.optInt("remainQuota", 0);
             // 服务端字段异常防御：折算比例/最低兑换额非法时不兑换（勿用默认值掩盖，避免超额消耗芝麻粒）
             if (beanReward <= 0 || minExchange <= 0) {
-                Log.i(TAG, "换金豆服务端字段异常#beanReward=" + beanReward + "#minExchangeAmount=" + minExchange + "，跳过");
+                Log.error(TAG, "换金豆服务端字段异常#beanReward=" + beanReward + "#minExchangeAmount=" + minExchange + "，跳过");
                 return;
             }
             if (currentManure <= 0 || remainQuota <= 0) {
@@ -734,7 +920,7 @@ public class SesameAlchemy {
             Log.other("炼金金豆💰芝麻粒换金豆#消耗[" + manureCost + "芝麻粒]获得[" + beanDelta + "金豆]"
                     + (newRemainQuota >= 0 ? "#今日剩余额度[" + newRemainQuota + "]" : ""));
         } catch (Throwable t) {
-            Log.i(TAG, "exchangeManure err:");
+            Log.error(TAG, "exchangeManure err:");
             Log.printStackTrace(TAG, t);
         }
     }

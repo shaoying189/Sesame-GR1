@@ -143,7 +143,7 @@ public class AntDodo extends ModelTask {
             // 神奇物种信息记录
             dodoInfo();
         } catch (Throwable t) {
-            Log.i(TAG, "AntoDodo.start.run err:");
+            Log.error(TAG, "AntoDodo.start.run err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -200,7 +200,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "dodoInfo homePage err:");
+            Log.error(TAG, "dodoInfo homePage err:");
             Log.printStackTrace(TAG, t);
         }
         try {
@@ -218,7 +218,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "dodoInfo queryMyAchievement err:");
+            Log.error(TAG, "dodoInfo queryMyAchievement err:");
             Log.printStackTrace(TAG, t);
         }
         try {
@@ -237,7 +237,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "dodoInfo queryMedalAndConfig err:");
+            Log.error(TAG, "dodoInfo queryMedalAndConfig err:");
             Log.printStackTrace(TAG, t);
         }
         // 当前图鉴收集进度: queryBookList data.bookForUserList[]取bookStatus=DOING(缺省第一个)的collectProgress(格式"9/10")
@@ -266,48 +266,63 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "dodoInfo queryBookList err:");
+            Log.error(TAG, "dodoInfo queryBookList err:");
             Log.printStackTrace(TAG, t);
         }
-        // 当前图鉴卡片持有总张数(含重复): queryBookAnimalList分页遍历, 每项collectDetail.count累加, hasMore翻页, 最多20页防御
+        // 当前图鉴卡片持有总张数(含重复): 每日只统计一次并写入status缓存, 当日后续轮次直接复用, 减少图鉴全量翻页请求
+        String cardTotalCacheKey = "dodoInfo::cardTotalNum::" + Log.getFormatDate();
         Integer cardTotalNum = null;
-        try {
-            int sum = 0;
-            int pageStart = 0;
-            boolean hasMore = false;
-            int page = 0;
-            do {
-                JSONObject jo = new JSONObject(AntDodoRpcCall.queryBookAnimalList(18, pageStart));
-                if (!MessageUtil.checkResultCode(TAG, jo)) {
-                    break;
-                }
-                JSONObject data = jo.optJSONObject("data");
-                if (data == null) {
-                    break;
-                }
-                JSONArray animalList = data.optJSONArray("animalForUserList");
-                if (animalList != null) {
-                    for (int i = 0; i < animalList.length(); i++) {
-                        JSONObject item = animalList.optJSONObject(i);
-                        JSONObject collectDetail = item == null ? null : item.optJSONObject("collectDetail");
-                        if (collectDetail != null) {
-                            sum += collectDetail.optInt("count", 0);
+        if (Status.hasFlagToday(cardTotalCacheKey)) {
+            cardTotalNum = Status.getCountToday(cardTotalCacheKey);
+        } else {
+            try {
+                int sum = 0;
+                int pageStart = 0;
+                boolean hasMore = false;
+                boolean scanFailed = false;
+                int page = 0;
+                do {
+                    JSONObject jo = new JSONObject(AntDodoRpcCall.queryBookAnimalList(18, pageStart));
+                    if (!MessageUtil.checkResultCode(TAG, jo)) {
+                        scanFailed = true;
+                        break;
+                    }
+                    JSONObject data = jo.optJSONObject("data");
+                    if (data == null) {
+                        scanFailed = true;
+                        break;
+                    }
+                    JSONArray animalList = data.optJSONArray("animalForUserList");
+                    if (animalList != null) {
+                        for (int i = 0; i < animalList.length(); i++) {
+                            JSONObject item = animalList.optJSONObject(i);
+                            JSONObject collectDetail = item == null ? null : item.optJSONObject("collectDetail");
+                            if (collectDetail != null) {
+                                sum += collectDetail.optInt("count", 0);
+                            }
                         }
                     }
-                }
-                hasMore = data.optBoolean("hasMore", false);
-                if (hasMore) {
-                    try {
-                        pageStart = Integer.parseInt(data.optString("nextPageStart", "0"));
-                    } catch (NumberFormatException e) {
-                        hasMore = false;
+                    hasMore = data.optBoolean("hasMore", false);
+                    if (hasMore) {
+                        try {
+                            pageStart = Integer.parseInt(data.optString("nextPageStart", "0"));
+                        } catch (NumberFormatException e) {
+                            scanFailed = true;
+                            hasMore = false;
+                        }
                     }
+                } while (hasMore && ++page < 20);
+                cardTotalNum = sum;
+                // 仅在完整统计(自然翻页结束或达到20页防御上限)后写入当日缓存; 失败轮次沿用原逻辑显示, 下轮重试
+                if (!scanFailed) {
+                    Status.setCountToday(cardTotalCacheKey, sum);
+                    Status.flagToday(cardTotalCacheKey);
+                    Log.i(TAG, "神奇物种持卡总数已统计并写入status缓存: " + sum);
                 }
-            } while (hasMore && ++page < 20);
-            cardTotalNum = sum;
-        } catch (Throwable t) {
-            Log.i(TAG, "dodoInfo queryBookAnimalList err:");
-            Log.printStackTrace(TAG, t);
+            } catch (Throwable t) {
+                Log.error(TAG, "dodoInfo queryBookAnimalList err:");
+                Log.printStackTrace(TAG, t);
+            }
         }
         Log.info("神奇物种🦕[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]图鉴[" + bookName + "](" + endDate + "止)卡片" + Log.n(totalCount) + "(神奇" + Log.n(magicCount) + "/稀有" + Log.n(rareCount) + "/普通" + Log.n(commonCount) + ")已集" + (collectProgress.isEmpty() ? " " : collectProgress) + "持卡共" + Log.n(cardTotalNum) + "张今日剩余抽卡" + Log.n(leftFreeQuota) + ";累计收集" + Log.n(collectedCount) + "勋章" + Log.n(allMedalCount) + "(图鉴" + Log.n(bookMedalCount) + ");[" + medalName + "]经验" + Log.n(expPoint) + "/" + Log.n(totalExp) + ";");
     }
@@ -384,11 +399,12 @@ public class AntDodo extends ModelTask {
                         Log.record("黑白名单🈲神奇物种任务自动设置: " + AntDodoTaskList.getValue());
                     } else {
                         Log.record("神奇物种任务黑白名单设置失败");
+                        Log.error("神奇物种任务黑白名单设置失败");
                     }
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "initAntDodoTaskListMap err:");
+            Log.error(TAG, "initAntDodoTaskListMap err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -408,7 +424,7 @@ public class AntDodo extends ModelTask {
             String endDate = jo.getString("endDate") + " 23:59:59";
             return Log.timeToStamp(endDate);
         } catch (Throwable t) {
-            Log.i(TAG, "getEndDateTime err:");
+            Log.error(TAG, "getEndDateTime err:");
             Log.printStackTrace(TAG, t);
         }
         return 0;
@@ -434,7 +450,7 @@ public class AntDodo extends ModelTask {
                 Status.flagToday("dodo::collect");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collect err:");
+            Log.error(TAG, "collect err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -470,7 +486,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectAnimalCard err:");
+            Log.error(TAG, "collectAnimalCard err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -505,7 +521,7 @@ public class AntDodo extends ModelTask {
                 scratchNewCard(collection);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "scratchAnimalCard err:");
+            Log.error(TAG, "scratchAnimalCard err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -548,13 +564,14 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "scratchNewCard err:");
+            Log.error(TAG, "scratchNewCard err:");
             Log.printStackTrace(TAG, t);
         }
     }
 
     private void taskList() {
         try {
+            java.util.Set<String> delegatedKeys = new java.util.LinkedHashSet<>();
             JSONObject jo = new JSONObject(AntDodoRpcCall.taskList());
             if (!MessageUtil.checkResultCode(TAG, jo)) {
                 return;
@@ -605,7 +622,7 @@ public class AntDodo extends ModelTask {
                                     taskBaseInfo.optString("taskMode"),
                                     taskBaseInfo.optString("taskPlayType", taskBaseInfo.optString("taskProdPlayType")),
                                     rightsTimes, rightsTimesLimit, cnt, taskRemain,
-                                    bizInfo.optString("taskDesc"))) {
+                                    bizInfo.optString("taskDesc"), delegatedKeys)) {
                                 break;
                             }
                             receiveTaskAward(sceneCode, taskType, taskTitle);
@@ -613,19 +630,82 @@ public class AntDodo extends ModelTask {
                     }
                 }
             }
+            //执行结束后按轮次回查：游戏/第三方跳转任务落账是异步的，已结算的立即补领
+            TaskAlternative.pollDelegatedRewards(this::queryTaskInfos,
+                    item -> {
+                        JSONObject base = item.optJSONObject("taskBaseInfo");
+                        return base == null ? "" : base.optString("sceneCode") + "|" + base.optString("taskType");
+                    },
+                    item -> {
+                        JSONObject base = item.optJSONObject("taskBaseInfo");
+                        if (base == null) {
+                            return false;
+                        }
+                        String status = base.optString("taskStatus");
+                        if ("RECEIVED".equals(status) || "COMPLETED".equals(status)) {
+                            return true;
+                        }
+                        JSONObject taskRights = item.optJSONObject("taskRights");
+                        int rightsTimes = taskRights == null ? 0 : taskRights.optInt("rightsTimes", 0);
+                        int rightsTimesLimit = taskRights == null ? 1 : taskRights.optInt("rightsTimesLimit", 1);
+                        if ("FINISHED".equals(status) || "TO_RECEIVE".equals(status)
+                                || rightsTimes >= rightsTimesLimit) {
+                            return receiveTaskAward(base.optString("sceneCode"),
+                                    base.optString("taskType"), bizTitle(base));
+                        }
+                        return false;
+                    },
+                    delegatedKeys, 3, 1500);
         } catch (Throwable t) {
-            Log.i(TAG, "taskList err:");
+            Log.error(TAG, "taskList err:");
             Log.printStackTrace(TAG, t);
+        }
+    }
+
+    private JSONArray queryTaskInfos() {
+        try {
+            JSONObject jo = new JSONObject(AntDodoRpcCall.taskList());
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return null;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            JSONArray taskGroupInfoList = data == null ? null : data.optJSONArray("taskGroupInfoList");
+            if (taskGroupInfoList == null) {
+                return null;
+            }
+            JSONArray taskInfos = new JSONArray();
+            for (int i = 0; i < taskGroupInfoList.length(); i++) {
+                JSONArray taskInfoList = taskGroupInfoList.getJSONObject(i).optJSONArray("taskInfoList");
+                if (taskInfoList == null) {
+                    continue;
+                }
+                for (int j = 0; j < taskInfoList.length(); j++) {
+                    taskInfos.put(taskInfoList.optJSONObject(j));
+                }
+            }
+            return taskInfos;
+        } catch (Throwable t) {
+            Log.error(TAG, "queryTaskInfos err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return null;
+    }
+
+    private static String bizTitle(JSONObject taskBaseInfo) {
+        try {
+            return new JSONObject(taskBaseInfo.optString("bizInfo")).optString("taskTitle", "");
+        } catch (Throwable t) {
+            return "";
         }
     }
 
     private Boolean finishTask(String sceneCode, String taskType, String taskTitle, String targetUrl,
             String taskMode, String taskPlayType, int rightsTimes, int rightsTimesLimit, int progressIndex,
-            int taskRemain, String taskDesc) {
+            int taskRemain, String taskDesc, Set<String> delegatedKeys) {
         try {
             //第1步：黑名单任务跳过（游戏/跳转第三方任务由 TaskAlternative 执行一次后跳过）
             if (AntDodoTaskList.getValue().contains(taskTitle)) {
-                TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntDodoTaskList",
+                if (TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntDodoTaskList",
                         taskTitle, taskDesc, targetUrl, "TODO")
                         .bizKey(taskType)
                         .rights(rightsTimes, rightsTimesLimit)
@@ -634,7 +714,9 @@ public class AntDodo extends ModelTask {
                         .taskMode(taskMode)
                         .taskSceneCode(sceneCode)
                         .scene(sceneCode, "af-biodiversity")
-                        .version(AntDodoRpcCall.VERSION));
+                        .version(AntDodoRpcCall.VERSION))) {
+                    delegatedKeys.add(sceneCode + "|" + taskType);
+                }
                 return false;
             }
             JSONObject jo = new JSONObject(AntDodoRpcCall.finishTask(sceneCode, taskType));
@@ -650,23 +732,25 @@ public class AntDodo extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "finishTask err:");
+            Log.error(TAG, "finishTask err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
     }
 
-    private void receiveTaskAward(String sceneCode, String taskType, String taskTitle) {
+    private boolean receiveTaskAward(String sceneCode, String taskType, String taskTitle) {
         try {
             JSONObject jo = new JSONObject(AntDodoRpcCall.receiveTaskAward(sceneCode, taskType));
             MessageUtil.checkResultCodeAndMarkTaskBlackList("AntDodoTaskList", taskTitle, jo);
             if (MessageUtil.checkSuccess(TAG, jo)) {
                 Log.forest("神奇物种🦕领取[" + taskTitle + "]奖励");
+                return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "receiveTaskAward err:");
+            Log.error(TAG, "receiveTaskAward err:");
             Log.printStackTrace(TAG, t);
         }
+        return false;
     }
 
     private void propList() {
@@ -710,7 +794,7 @@ public class AntDodo extends ModelTask {
                 break;
             } while (true);
         } catch (Throwable th) {
-            Log.i(TAG, "propList err:");
+            Log.error(TAG, "propList err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -722,7 +806,7 @@ public class AntDodo extends ModelTask {
             try {
                 JSONObject jo = new JSONObject(res);
                 if (!jo.optBoolean("success", false) && jo.optBoolean("retryable", false)) {
-                    Log.i(TAG, "图鉴分页查询[" + pageStart + "]系统异常，第" + attempt + "次重试");
+                    Log.error(TAG, "图鉴分页查询[" + pageStart + "]系统异常，第" + attempt + "次重试");
                     TimeUtil.sleep(1500L * attempt);
                     res = AntDodoRpcCall.queryBookList(pageSize, pageStart);
                     continue;
@@ -773,7 +857,7 @@ public class AntDodo extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "usePropUniversalCard err:");
+            Log.error(TAG, "usePropUniversalCard err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -848,7 +932,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryUniversalAnimal err:");
+            Log.error(TAG, "queryUniversalAnimal err:");
             Log.printStackTrace(TAG, t);
         }
         return animal;
@@ -873,7 +957,7 @@ public class AntDodo extends ModelTask {
             checkAnimalAndGiftToFriend(animal);
             return true;
         } catch (Throwable t) {
-            Log.i(TAG, "consumeProp err:");
+            Log.error(TAG, "consumeProp err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -896,7 +980,7 @@ public class AntDodo extends ModelTask {
             checkAnimalAndGiftToFriend(animal);
             return true;
         } catch (Throwable th) {
-            Log.i(TAG, "consumeProp err:");
+            Log.error(TAG, "consumeProp err:");
             Log.printStackTrace(TAG, th);
         }
         return false;
@@ -972,7 +1056,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectHelpFriend err:");
+            Log.error(TAG, "collectHelpFriend err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1023,7 +1107,7 @@ public class AntDodo extends ModelTask {
                 }
             } while (hasMore);
         } catch (Throwable t) {
-            Log.i(TAG, "generateBookMedal err:");
+            Log.error(TAG, "generateBookMedal err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1061,7 +1145,7 @@ public class AntDodo extends ModelTask {
             }
             giftToFriend(animal, targetUserId);
         } catch (Throwable t) {
-            Log.i(TAG, "checkAnimalAndGiftToFriend err:");
+            Log.error(TAG, "checkAnimalAndGiftToFriend err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1116,7 +1200,7 @@ public class AntDodo extends ModelTask {
                 }
             } while (hasMore);
         } catch (Throwable t) {
-            Log.i(TAG, "giftToFriend err:");
+            Log.error(TAG, "giftToFriend err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1150,7 +1234,7 @@ public class AntDodo extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "giftToFriend err:");
+            Log.error(TAG, "giftToFriend err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -1168,7 +1252,7 @@ public class AntDodo extends ModelTask {
                 return true;
             }
         } catch (Throwable th) {
-            Log.i(TAG, "giftToFriend err:");
+            Log.error(TAG, "giftToFriend err:");
             Log.printStackTrace(TAG, th);
         }
         return false;

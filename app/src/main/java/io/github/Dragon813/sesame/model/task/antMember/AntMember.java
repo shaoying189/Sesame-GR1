@@ -16,7 +16,6 @@ import io.github.Dragon813.sesame.entity.AlipayAntMemberTaskList;
 import io.github.Dragon813.sesame.entity.AlipayMemberCreditSesameTaskList;
 import io.github.Dragon813.sesame.entity.MemberBenefit;
 import io.github.Dragon813.sesame.entity.PromiseSimpleTemplate;
-import io.github.Dragon813.sesame.hook.ApplicationHook;
 import io.github.Dragon813.sesame.model.task.antGame.TaskAlternative;
 import io.github.Dragon813.sesame.model.base.TaskCommon;
 import io.github.Dragon813.sesame.model.extensions.ExtensionsHandle;
@@ -72,6 +71,7 @@ public class AntMember extends ModelTask {
     private BooleanModelField sesameAlchemy;
     private BooleanModelField sesameAlchemySign;
     private BooleanModelField sesameAlchemyGoldenBean;
+    private BooleanModelField sesameAlchemyGoldBeanGame;
     private BooleanModelField sesameAlchemyBeanExchange;
     private IntegerModelField sesameAlchemyBeanLimit;
     private IntegerModelField sesameAlchemyReserveZml;
@@ -87,6 +87,7 @@ public class AntMember extends ModelTask {
         modelFields.addField(memberPointExchangeBenefit = new BooleanModelField("memberPointExchangeBenefit", "会员积分 | 兑换权益", false));
         modelFields.addField(memberPointExchangeBenefitList = new SelectModelField("memberPointExchangeBenefitList", "会员积分 | 权益列表", new LinkedHashSet<>(), MemberBenefit::getList));
         modelFields.addField(collectSesame = new BooleanModelField("collectSesame", "芝麻粒 | 芝麻粒任务", false));
+        modelFields.addField(sesameAlchemyGoldBeanGame = new BooleanModelField("sesameAlchemyGoldBeanGame", "芝麻信用 | 金豆夺宝小游戏", false));
         modelFields.addField(sesameAlchemyGrainTask = new BooleanModelField("sesameAlchemyGrainTask", "芝麻粒 | 芝麻炼金任务", false));
         modelFields.addField(AutoMemberCreditSesameTaskList = new BooleanModelField("AutoMemberCreditSesameTaskList", "芝麻粒任务 | 推荐黑白名单", true));
         modelFields.addField(MemberCreditSesameTaskList = new SelectModelField("MemberCreditSesameTaskList", "芝麻粒任务 | 黑名单列表", new LinkedHashSet<>(), AlipayMemberCreditSesameTaskList::getList));
@@ -100,7 +101,7 @@ public class AntMember extends ModelTask {
         modelFields.addField(pointTreasureBox = new BooleanModelField("pointTreasureBox", "芝麻积分 | 宝箱", false));
         modelFields.addField(promise = new BooleanModelField("promise", "生活记录 | 坚持做", false));
         modelFields.addField(promiseList = new SelectModelField("promiseList", "生活记录 | 坚持做列表", new LinkedHashSet<>(), PromiseSimpleTemplate::getList));
-        modelFields.addField(enableGameCenter = new BooleanModelField("enableGameCenter", "游戏中心 | 得乐园豆", false));
+        modelFields.addField(enableGameCenter = new BooleanModelField("enableGameCenter", "游戏中心 | 得游戏金币", false));
         modelFields.addField(KuaiDiFuLiJia = new BooleanModelField("KuaiDiFuLiJia", "我的快递 | 福利加", false));
         modelFields.addField(signinCalendar = new BooleanModelField("signinCalendar", "消费金 | 签到", false));
         modelFields.addField(enableGoldTicket = new BooleanModelField("enableGoldTicket", "黄金票 | 签到", false));
@@ -145,7 +146,8 @@ public class AntMember extends ModelTask {
             }
             // 芝麻信用信息记录(芝麻粒数据受"芝麻粒|领取"开关控制, 芝麻炼金数据随炼金相关开关)
             if (collectSesame.getValue() || sesameAlchemy.getValue() || sesameAlchemySign.getValue()
-                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
+                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyGoldBeanGame.getValue()
+                    || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
                 sesameInfo();
             }
             // 攒粒任务（炼金页queryListV3 version=alchemy，独立开关）
@@ -180,14 +182,7 @@ public class AntMember extends ModelTask {
                 signinCalendar();
             }
             if (enableGameCenter.getValue()) {
-                //检查并执行签到
-                checkAndDoSignIn();
-                //查询并处理任务列表
-                queryAndProcessTaskList();
-                
-                //查询玩乐豆小球列表，有则领取
-                queryPointBallList();
-                
+                GameCenter.run();
             }
             if (merchantSignIn.getValue() || merchantKMDK.getValue()) {
                 if (MerchantService.transcodeCheck()) {
@@ -200,8 +195,10 @@ public class AntMember extends ModelTask {
                 }
             }
             //芝麻炼金 + 炼金金豆夺宝(任务黑名单与农场金豆夺宝共用GoldenBeansTaskList)
+            SesameAlchemy.setZhimaGameEnabled(sesameAlchemyGoldBeanGame.getValue());
             if (sesameAlchemy.getValue() || sesameAlchemySign.getValue()
-                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
+                    || sesameAlchemyGoldenBean.getValue() || sesameAlchemyGoldBeanGame.getValue()
+                    || sesameAlchemyBeanExchange.getValue() || pointTreasureBox.getValue()) {
                 Set<String> goldenBeanList = null;
                 ModelFields orchardFields = ConfigV2.INSTANCE.getModelFieldsMap().get("AntOrchard");
                 SelectModelField goldenBeansTaskList = orchardFields == null ? null : (SelectModelField) orchardFields.get("GoldenBeansTaskList");
@@ -322,6 +319,7 @@ public class AntMember extends ModelTask {
                     }
                     else {
                         Log.record("会员任务黑白名单设置失败");
+                        Log.error("会员任务黑白名单设置失败");
                     }
                 }
             }
@@ -445,11 +443,12 @@ public class AntMember extends ModelTask {
                 }
                 else {
                     Log.record("会员芝麻信用任务芝麻粒黑白名单设置失败");
+                    Log.error("会员芝麻信用任务芝麻粒黑白名单设置失败");
                 }
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "initMemberTaskListMap err:");
+            Log.error(TAG, "initMemberTaskListMap err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -468,7 +467,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "memberSign err:");
+            Log.error(TAG, "memberSign err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -501,7 +500,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "queryPointCert err:");
+            Log.error(TAG, "queryPointCert err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -541,7 +540,7 @@ public class AntMember extends ModelTask {
             while (true);
         }
         catch (Throwable t) {
-            Log.i(TAG, "signPageTaskList err:");
+            Log.error(TAG, "signPageTaskList err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -562,7 +561,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "queryAllStatusTaskList err:");
+            Log.error(TAG, "queryAllStatusTaskList err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -591,7 +590,7 @@ public class AntMember extends ModelTask {
             PromiseSimpleTemplateIdMap.save(UserIdMap.getCurrentUid());
         }
         catch (Throwable t) {
-            Log.i(TAG, "promise err:");
+            Log.error(TAG, "promise err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -631,7 +630,7 @@ public class AntMember extends ModelTask {
             return result;
         }
         catch (Throwable t) {
-            Log.i(TAG, "querySingleTemplate err:");
+            Log.error(TAG, "querySingleTemplate err:");
             Log.printStackTrace(TAG, t);
         }
         return null;
@@ -659,7 +658,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "promiseJoin err:");
+            Log.error(TAG, "promiseJoin err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -694,13 +693,13 @@ public class AntMember extends ModelTask {
                 }
                 catch (Throwable itemErr) {
                     // 单个任务字段异常(extInfo非数字等)不中断整批任务
-                    Log.i(TAG, "doBrowseTask item err:");
+                    Log.error(TAG, "doBrowseTask item err:");
                     Log.printStackTrace(TAG, itemErr);
                 }
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "doBrowseTask err:");
+            Log.error(TAG, "doBrowseTask err:");
             Log.printStackTrace(TAG, t);
         }
         return doubleCheck;
@@ -746,7 +745,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "doBrowseTask err:");
+            Log.error(TAG, "doBrowseTask err:");
             Log.printStackTrace(TAG, t);
         }
         return doubleCheck;
@@ -1018,7 +1017,7 @@ public class AntMember extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "sesameInfo 查询失败:");
+            Log.error(TAG, "sesameInfo 查询失败:");
             Log.printStackTrace(TAG, th);
         }
         StringBuilder info = new StringBuilder();
@@ -1068,7 +1067,7 @@ public class AntMember extends ModelTask {
             if (MessageUtil.checkResultCode(TAG, jo)) {
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectCreditFeedback err:");
+            Log.error(TAG, "collectCreditFeedback err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1141,52 +1140,11 @@ public class AntMember extends ModelTask {
             Log.other("黄金票🏦本次总共获得[" + JsonUtil.getValueByPath(object, "collectedCamp.amount") + "]");
         }
         catch (Throwable th) {
-            Log.i(TAG, "signIn err:");
+            Log.error(TAG, "signIn err:");
             Log.printStackTrace(TAG, th);
         }
     }
     //游戏中心任务
-    
-    /**
-     * 批量领取玩乐豆
-     */
-    public static void batchReceivePointBall() {
-        try {
-            JSONObject jsonObject = new JSONObject(AntMemberRpcCall.batchReceivePointBall());
-            if (MessageUtil.checkSuccess(TAG, jsonObject)) {
-                JSONObject dataObj = jsonObject.getJSONObject("data");
-                String totalAmount = dataObj.getString("totalAmount");
-                Log.other("游戏中心🎮批量领取#获得[" + totalAmount + "玩乐豆]");
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "batchReceivePointBall err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-    
-    /**
-     * 每日签到
-     *
-     * @return 签到是否成功
-     */
-    public static boolean dailySignIn() {
-        try {
-            JSONObject jsonObject = new JSONObject(AntMemberRpcCall.continueSignIn());
-            if (MessageUtil.checkSuccess(TAG, jsonObject)) {
-                JSONObject toastModule = jsonObject.getJSONObject("data").getJSONObject("autoSignInToastModule");
-                String desc = toastModule.getString("desc");
-                String beanNum = desc.substring(desc.indexOf("玩乐豆+") + 4);
-                Log.other("游戏中心🎮每日签到#获得[" + beanNum + "玩乐豆]");
-                return true;
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "continueSignIn err:");
-            Log.printStackTrace(TAG, t);
-        }
-        return false;
-    }
     
     /**
      * 处理单个任务
@@ -1206,20 +1164,20 @@ public class AntMember extends ModelTask {
             
             // 任务未完成且需要报名
             if ("NOT_DONE".equals(taskStatus) && taskObj.getBoolean("needSignUp")) {
-                JSONObject jsonObject = new JSONObject(AntMemberRpcCall.doTaskSignup(taskId));
+                JSONObject jsonObject = new JSONObject(GameCenterRpcCall.doTaskSignup(taskId));
                 if (!MessageUtil.checkSuccess(TAG, jsonObject)) {
                     return;
                 }
             }
             
             // 执行任务
-            JSONObject doTaskjo = new JSONObject(AntMemberRpcCall.doTaskSend(taskId));
+            JSONObject doTaskjo = new JSONObject(GameCenterRpcCall.doTaskSend(taskId));
             if (MessageUtil.checkSuccess(TAG, doTaskjo)) {
                 Log.other("游戏中心🎮完成任务[" + subTitle + "]#待领[" + prizeAmount + "玩乐豆]");
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "doTask err:");
+            Log.error(TAG, "doTask err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1246,80 +1204,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "queryModularTaskList err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-    
-    public static void queryTaskList() {
-        try {
-            JSONObject jsonObject = new JSONObject(AntMemberRpcCall.queryTaskList());
-            if (!MessageUtil.checkSuccess(TAG, jsonObject)) {
-                return;
-            }
-            if (!jsonObject.has("data")) {
-                return;
-            }
-            JSONArray gameTaskList = jsonObject.getJSONObject("data").optJSONObject("gameTaskModule").optJSONArray("gameTaskList");
-            for (int i = 0; i < gameTaskList.length(); i++) {
-                processTask(gameTaskList.getJSONObject(i));
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "queryModularTaskList err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-    
-    /**
-     * 查询玩乐豆小球列表，有则领取
-     */
-    public static void queryPointBallList() {
-        try {
-            String response = ApplicationHook.requestString("com.alipay.gamecenteruprod.biz.rpc.v3.queryPointBallList", "[{}]");
-            JSONObject jsonObject = new JSONObject(response);
-            if (MessageUtil.checkSuccess(TAG, jsonObject)) {
-                JSONObject dataObj = jsonObject.optJSONObject("data");
-                if (dataObj == null) {
-                    return;
-                }
-                JSONArray pointBallList = dataObj.optJSONArray("pointBallList");
-                if (pointBallList != null && pointBallList.length() > 0) {
-                    batchReceivePointBall();
-                }
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "queryPointBallList err:");
-            Log.printStackTrace(TAG, t);
-        }
-    }
-    
-    /**
-     * 检查并执行签到
-     */
-    public static void checkAndDoSignIn() {
-        if (Status.hasFlagToday("gameCenterSignIn")) {
-            return;
-        }
-        
-        try {
-            JSONObject jsonObject = new JSONObject(AntMemberRpcCall.queryPointBallList());
-            if (MessageUtil.checkSuccess(TAG, jsonObject)) {
-                JSONObject dataObj = jsonObject.optJSONObject("data");
-                if (dataObj == null) {
-                    return;
-                }
-                JSONObject signInModule = dataObj.optJSONObject("signInBallModule");
-                if (signInModule != null && !signInModule.optBoolean("signInStatus")) {
-                    if (dailySignIn()) {
-                        Status.flagToday("gameCenterSignIn");
-                    }
-                }
-            }
-        }
-        catch (Throwable t) {
-            Log.i(TAG, "querySignInBall err:");
+            Log.error(TAG, "queryModularTaskList err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1361,7 +1246,7 @@ public class AntMember extends ModelTask {
             MemberBenefitIdMap.save(userId);
         }
         catch (Throwable t) {
-            Log.i(TAG, "memberPointExchangeBenefit err:");
+            Log.error(TAG, "memberPointExchangeBenefit err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1375,7 +1260,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "exchangeBenefit err:");
+            Log.error(TAG, "exchangeBenefit err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1383,6 +1268,7 @@ public class AntMember extends ModelTask {
     
     private void collectSesame() {
         try {
+            java.util.Set<String> delegatedKeys = new java.util.LinkedHashSet<>();
             JSONObject jo = new JSONObject(AntMemberRpcCall.queryHome());
             if (!MessageUtil.checkResultCode(TAG, jo)) {
                 return;
@@ -1411,7 +1297,7 @@ public class AntMember extends ModelTask {
                 String taskTitle = toCompleteVO.has("title") ? toCompleteVO.getString("title") : "未知任务";
                 //黑名单任务跳过（游戏/跳转第三方任务由 TaskAlternative 执行一次后跳过）
                 if (MemberCreditSesameTaskList.getValue().contains(taskTitle)) {
-                    TaskAlternative.handleGameTask(new TaskAlternative.GameTask("MemberCreditSesameTaskList",
+                    if (TaskAlternative.handleGameTask(new TaskAlternative.GameTask("MemberCreditSesameTaskList",
                             taskTitle, toCompleteVO.optString("desc", ""),
                             toCompleteVO.optString("targetUrl", ""),
                             toCompleteVO.optBoolean("finishFlag", false) ? "FINISHED" : "TODO")
@@ -1420,7 +1306,9 @@ public class AntMember extends ModelTask {
                             .taskMode(toCompleteVO.optString("taskMode"))
                             .taskSceneCode("zml")
                             .scene("zml", "seasameList")
-                            .version("new"));
+                            .version("new"))) {
+                        delegatedKeys.add(sesameTaskKey(toCompleteVO));
+                    }
                     continue;
                 }
                 
@@ -1499,6 +1387,23 @@ public class AntMember extends ModelTask {
                     }
                 }
             }
+            //执行结束后按轮次回查：游戏/第三方跳转任务落账是异步的，已结算的立即补领
+            TaskAlternative.pollDelegatedRewards(AntMember::querySesameTasks,
+                    AntMember::sesameTaskKey,
+                    item -> {
+                        String status = item.optString("taskStatus", "");
+                        if ("RECEIVED".equals(status) || "COMPLETED".equals(status)) {
+                            return true;
+                        }
+                        boolean finishFlag = item.optBoolean("finishFlag", false);
+                        String actionText = item.optString("actionText", "");
+                        if (finishFlag || "已完成".equals(actionText)
+                                || "FINISHED".equals(status) || "TO_RECEIVE".equals(status)) {
+                            return collectSesameCreditFeedback();
+                        }
+                        return false;
+                    },
+                    delegatedKeys, 3, 1500);
             jo = new JSONObject(AntMemberRpcCall.queryCreditFeedback());
             TimeUtil.sleep(300);
             if (!MessageUtil.checkResultCode(TAG, jo)) {
@@ -1509,7 +1414,7 @@ public class AntMember extends ModelTask {
                 jo = new JSONObject(AntMemberRpcCall.collectAllCreditFeedback());
                 if (MessageUtil.checkResultCode(TAG, jo)) {
                     String resultCode = jo.optString("resultCode");
-                    Log.other("收芝麻粒🙇🏻‍♂️[一键收取]" + resultCode);
+                    Log.other("收芝麻粒🙇🏻‍♂️[一键收取]" + ("SUCCESS".equalsIgnoreCase(resultCode) ? "成功" : ""));
                 }
             }
 
@@ -1517,6 +1422,59 @@ public class AntMember extends ModelTask {
         catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    private static String sesameTaskKey(JSONObject task) {
+        String templateId = task.optString("templateId", "");
+        return templateId.isEmpty() ? "title:" + task.optString("title", "") : templateId;
+    }
+
+    private static JSONArray querySesameTasks() {
+        try {
+            JSONObject jo = new JSONObject(AntMemberRpcCall.CreditAccumulateStrategyRpcManager());
+            if (!MessageUtil.checkResultCode(TAG, jo) || !jo.has("data")) {
+                return null;
+            }
+            JSONObject data = jo.getJSONObject("data");
+            return data.optJSONArray("toCompleteVOS");
+        }
+        catch (Throwable t) {
+            Log.error(TAG, "querySesameTasks err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return null;
+    }
+
+    private boolean collectSesameCreditFeedback() {
+        try {
+            JSONObject jo = new JSONObject(AntMemberRpcCall.queryCreditFeedback());
+            TimeUtil.sleep(300);
+            if (!MessageUtil.checkResultCode(TAG, jo)) {
+                return false;
+            }
+            JSONArray ja = jo.optJSONArray("creditFeedbackVOS");
+            if (ja != null) {
+                for (int i = 0; i < ja.length(); i++) {
+                    JSONObject feedback = ja.getJSONObject(i);
+                    if (!"UNCLAIMED".equals(feedback.optString("status"))) {
+                        continue;
+                    }
+                    String creditFeedbackId = feedback.optString("creditFeedbackId");
+                    String potentialSize = feedback.optString("potentialSize");
+                    JSONObject res = new JSONObject(AntMemberRpcCall.collectCreditFeedback(creditFeedbackId));
+                    TimeUtil.sleep(300);
+                    if (MessageUtil.checkResultCode(TAG, res)) {
+                        Log.other("收芝麻粒🙇🏻‍♂️领取[芝麻粒*" + potentialSize + "]");
+                    }
+                }
+            }
+            return true;
+        }
+        catch (Throwable t) {
+            Log.error(TAG, "collectSesameCreditFeedback err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return false;
     }
 
     /**
@@ -1740,7 +1698,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable th) {
-            Log.i(TAG, "RecommendTask err:");
+            Log.error(TAG, "RecommendTask err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -1779,7 +1737,7 @@ public class AntMember extends ModelTask {
                             Log.other("我的快递💌完成[" + prizeName + "]");
                         }
                         else {
-                            Log.i(TAG, "sendtrigger failed for taskId: " + taskId);
+                            Log.error(TAG, "sendtrigger failed for taskId: " + taskId);
                         }
                         TimeUtil.sleep(1000);
                     }
@@ -1787,7 +1745,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable th) {
-            Log.i(TAG, "OrdinaryTask err:");
+            Log.error(TAG, "OrdinaryTask err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -1810,7 +1768,7 @@ public class AntMember extends ModelTask {
             }
         }
         catch (Throwable t) {
-            Log.i(TAG, "signinCalendar err:");
+            Log.error(TAG, "signinCalendar err:");
             Log.printStackTrace(TAG, t);
         }
     }

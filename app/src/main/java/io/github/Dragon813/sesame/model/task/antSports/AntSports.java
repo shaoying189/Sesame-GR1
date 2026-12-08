@@ -125,7 +125,7 @@ public class AntSports extends ModelTask {
         modelFields.addField(clubTradeMemberList = new SelectModelField("clubTradeMemberList", "抢好友 | 好友列表", new LinkedHashSet<>(), AlipayUser::getList));
         modelFields.addField(tiyubiz = new BooleanModelField("tiyubiz", "文体中心", false));
         modelFields.addField(syncStepCount = new IntegerModelField("syncStepCount", "同步步数 | 自定义", 22000));
-        modelFields.addField(earliestSyncStepTime = new IntegerModelField("earliestSyncStepTime", "同步步数 | 最早同步时间(24小时制)", 0, 0, 23));
+        modelFields.addField(earliestSyncStepTime = new IntegerModelField("earliestSyncStepTime", "同步步数 | 最早同步时间(24小时制)", 7, 0, 23));
         modelFields.addField(latestExchangeTime = new IntegerModelField("latestExchangeTime", "行走捐 | 最晚捐步时间(24小时制)", 22));
         modelFields.addField(minExchangeCount = new IntegerModelField("minExchangeCount", "行走捐 | 最小捐步步数", 10));
         modelFields.addField(neverLand = new BooleanModelField("neverLand", "健康岛 | 开启", false));
@@ -160,7 +160,7 @@ public class AntSports extends ModelTask {
             });
             Log.i(TAG, "hook readDailyStep successfully");
         } catch (Throwable t) {
-            Log.i(TAG, "hook readDailyStep err:");
+            Log.error(TAG, "hook readDailyStep err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -188,13 +188,13 @@ public class AntSports extends ModelTask {
                     int step = tmpStepCount();
                     if (stepCount < step) {
                         try {
-                            ClassLoader classLoader = ApplicationHook.getClassLoader();
-                            if ((Boolean) XposedHelpers.callMethod(XposedHelpers.callStaticMethod(classLoader.loadClass("com.alibaba.health.pedometer.intergation.rpc.RpcManager"), "a"), "a", new Object[]{step, Boolean.FALSE, "system"})) {
+                            if (syncStep(step)) {
                                 Toast.show("同步步数🏃🏻‍♂️[" + step + "步]");
                                 Log.other("同步步数🏃🏻‍♂️[" + step + "步]#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
                                 Status.flagToday("sport::syncStep");
                             } else {
                                 Log.record("同步运动步数失败:" + step);
+                                Log.error("同步运动步数失败:" + step);
                             }
                         } catch (Throwable t) {
                             Log.printStackTrace(TAG, t);
@@ -262,8 +262,40 @@ public class AntSports extends ModelTask {
             }
 
         } catch (Throwable t) {
-            Log.i(TAG, "start.run err:");
+            Log.error(TAG, "start.run err:");
             Log.printStackTrace(TAG, t);
+        }
+    }
+
+    /**
+     * 同步运动步数到服务端。
+     * 10.6.x(旧版): RpcManager 通过静态工厂 a() 获取单例, 再调用实例方法 a(int, boolean, String)。
+     * 10.8.x/12.x(中/新版): 静态工厂已被移除, 单例迁移到
+     * com.alipay.mobile.healthcommon.obfuscated.c.a 的静态字段(10.8.66 反编译字段名 a/f198771a, 12.12.50 为 a),
+     * 实例方法名与签名保持不变。因此这里先按旧版取单例, 失败再走新版单例字段。
+     */
+    private boolean syncStep(int step) {
+        try {
+            ClassLoader classLoader = ApplicationHook.getClassLoader();
+            Class<?> rpcManagerClass = classLoader.loadClass("com.alibaba.health.pedometer.intergation.rpc.RpcManager");
+            Object rpcManager;
+            try {
+                rpcManager = XposedHelpers.callStaticMethod(rpcManagerClass, "a");
+            } catch (Throwable oldVersionError) {
+                Class<?> holderClass = classLoader.loadClass("com.alipay.mobile.healthcommon.obfuscated.c.a");
+                Object holder;
+                try {
+                    holder = XposedHelpers.getStaticObjectField(holderClass, "a");
+                } catch (Throwable fieldError) {
+                    holder = XposedHelpers.getStaticObjectField(holderClass, "f198771a");
+                }
+                rpcManager = holder;
+            }
+            return (Boolean) XposedHelpers.callMethod(rpcManager, "a", step, Boolean.FALSE, "system");
+        } catch (Throwable t) {
+            Log.error(TAG, "syncStep err:");
+            Log.printStackTrace(TAG, t);
+            return false;
         }
     }
 
@@ -306,7 +338,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "routeInfo queryUser err:");
+            Log.error(TAG, "routeInfo queryUser err:");
             Log.printStackTrace(TAG, t);
         }
         if (!StringUtil.isEmpty(joinedPathId)) {
@@ -329,7 +361,7 @@ public class AntSports extends ModelTask {
                     }
                 }
             } catch (Throwable t) {
-                Log.i(TAG, "routeInfo queryPath err:");
+                Log.error(TAG, "routeInfo queryPath err:");
                 Log.printStackTrace(TAG, t);
             }
         }
@@ -416,7 +448,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "routeInfo queryThemeList err:");
+            Log.error(TAG, "routeInfo queryThemeList err:");
             Log.printStackTrace(TAG, t);
         }
         // 当前[主题-城市-路线], 缺失的层级自动省略
@@ -508,11 +540,12 @@ public class AntSports extends ModelTask {
                         Log.record("黑白名单🈲运动任务自动设置: " + AntSportsTaskList.getValue());
                     } else {
                         Log.record("运动任务黑白名单设置失败");
+                        Log.error("运动任务黑白名单设置失败");
                     }
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "initSportsTaskListMap err:");
+            Log.error(TAG, "initSportsTaskListMap err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -541,7 +574,7 @@ public class AntSports extends ModelTask {
             Log.record("同步路线主题" + PathThemeMapListMap.getMap());
 
         } catch (Throwable t) {
-            Log.i(TAG, "initWalkPathThemeMap err:");
+            Log.error(TAG, "initWalkPathThemeMap err:");
             Log.printStackTrace(TAG, t);
         }
 
@@ -550,6 +583,7 @@ public class AntSports extends ModelTask {
     // 运动
     private void sportsTasks() {
         try {
+            java.util.Set<String> delegatedKeys = new java.util.LinkedHashSet<>();
             signInCoinTask();
             JSONObject jo = new JSONObject(AntSportsRpcCall.queryCoinTaskPanel());
             if (!MessageUtil.checkSuccess(TAG, jo)) {
@@ -565,7 +599,7 @@ public class AntSports extends ModelTask {
                 String taskName = jo.getString("taskName");
                 String taskStatus = jo.getString("taskStatus");
                 if (TaskStatus.HAS_RECEIVED.name().equals(taskStatus)) {
-                    return;
+                    break;
                 }
 
                 if (TaskStatus.WAIT_RECEIVE.name().equals(taskStatus)) {
@@ -578,7 +612,7 @@ public class AntSports extends ModelTask {
                 }
                 //黑名单任务跳过（游戏/跳转第三方任务由 TaskAlternative 执行一次后跳过）
                 if (AntSportsTaskList.getValue().contains(taskName)) {
-                    TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntSportsTaskList",
+                    if (TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntSportsTaskList",
                             taskName, "", "",
                             TaskStatus.WAIT_COMPLETE.name().equals(taskStatus) ? "TODO" : taskStatus)
                             .bizKey(jo.optString("taskId"))
@@ -586,7 +620,9 @@ public class AntSports extends ModelTask {
                             .taskMode(jo.optString("taskMode"))
                             .taskSceneCode("ANTSPORTS")
                             .scene("ANTSPORTS", "medical_health")
-                            .version(AntSportsRpcCall.VERSION));
+                            .version(AntSportsRpcCall.VERSION))) {
+                        delegatedKeys.add(jo.optString("taskId"));
+                    }
                     continue;
                 }
                 if (!jo.has("taskAction")) {
@@ -614,10 +650,42 @@ public class AntSports extends ModelTask {
                 String taskId = jo.getString("taskId");
                 completeTask(taskAction, taskId, taskName);
             }
+            //执行结束后按轮次回查：游戏/第三方跳转任务落账是异步的，已结算的立即补领
+            TaskAlternative.pollDelegatedRewards(this::querySportsTaskList,
+                    item -> item.optString("taskId"),
+                    item -> {
+                        String status = item.optString("taskStatus");
+                        if ("HAS_RECEIVED".equals(status) || "RECEIVED".equals(status)
+                                || "COMPLETED".equals(status)) {
+                            return true;
+                        }
+                        if ("WAIT_RECEIVE".equals(status) || "FINISHED".equals(status)
+                                || "TO_RECEIVE".equals(status)) {
+                            return receiveCoinAsset(item.optString("assetId"), item.optInt("prizeAmount"),
+                                    item.optString("taskName"));
+                        }
+                        return false;
+                    },
+                    delegatedKeys, 3, 1500);
         } catch (Throwable t) {
-            Log.i(TAG, "sportsTasks err:");
+            Log.error(TAG, "sportsTasks err:");
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    private JSONArray querySportsTaskList() {
+        try {
+            JSONObject jo = new JSONObject(AntSportsRpcCall.queryCoinTaskPanel());
+            if (!MessageUtil.checkSuccess(TAG, jo)) {
+                return null;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            return data == null ? null : data.optJSONArray("taskList");
+        } catch (Throwable t) {
+            Log.error(TAG, "querySportsTaskList err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return null;
     }
 
     private Boolean signUpTask(String taskId) {
@@ -627,7 +695,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "signUpTask err:");
+            Log.error(TAG, "signUpTask err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -644,7 +712,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "completeTask err:");
+            Log.error(TAG, "completeTask err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -668,7 +736,7 @@ public class AntSports extends ModelTask {
             } else {
             }
         } catch (Throwable t) {
-            Log.i(TAG, "signInCoinTask err:");
+            Log.error(TAG, "signInCoinTask err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -697,7 +765,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "receiveCoinAsset err:");
+            Log.error(TAG, "receiveCoinAsset err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -710,7 +778,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "receiveCoinAsset err:");
+            Log.error(TAG, "receiveCoinAsset err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -792,7 +860,7 @@ public class AntSports extends ModelTask {
             }
             Log.other("切换路线🚶🏻‍♂️选择主题[" + minThemeName + "]城市[" + MinName + "]线路[" + MinCityPathName + "](" + minPathId + ")目前" + minCompleteCount + "次");
         } catch (Throwable t) {
-            Log.i(TAG, "getWalkPathMinCompleteCount err:");
+            Log.error(TAG, "getWalkPathMinCompleteCount err:");
             Log.printStackTrace(TAG, t);
         }
         return minPathId;
@@ -837,7 +905,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "isNeedJoinNewPath err:");
+            Log.error(TAG, "isNeedJoinNewPath err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -869,7 +937,7 @@ public class AntSports extends ModelTask {
             }
             Status.flagToday("sport::treasureBoxLimit");
         } catch (Throwable t) {
-            Log.i(TAG, "hasTreasureBox err:");
+            Log.error(TAG, "hasTreasureBox err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -907,7 +975,7 @@ public class AntSports extends ModelTask {
             String pathName = path.getString("name");
             return walkGo(pathName, pathId, useStepCount);
         } catch (Throwable t) {
-            Log.i(TAG, "walkGo err:");
+            Log.error(TAG, "walkGo err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -928,7 +996,7 @@ public class AntSports extends ModelTask {
                 parseRewardsByJSONObjectData(jo);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "walkGo err:");
+            Log.error(TAG, "walkGo err:");
             Log.printStackTrace(TAG, t);
         }
         return result;
@@ -942,7 +1010,7 @@ public class AntSports extends ModelTask {
                 theme = jo.getJSONObject("data");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryWorldMap err:");
+            Log.error(TAG, "queryWorldMap err:");
             Log.printStackTrace(TAG, t);
         }
         return theme;
@@ -961,7 +1029,7 @@ public class AntSports extends ModelTask {
                 city = jo.getJSONObject("data");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryCityPath err:");
+            Log.error(TAG, "queryCityPath err:");
             Log.printStackTrace(TAG, t);
         }
         return city;
@@ -977,7 +1045,7 @@ public class AntSports extends ModelTask {
                 parseRewardsByJSONObjectData(path);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryPath err:");
+            Log.error(TAG, "queryPath err:");
             Log.printStackTrace(TAG, t);
         }
         return path;
@@ -991,7 +1059,7 @@ public class AntSports extends ModelTask {
                 TimeUtil.sleep(1000);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "openTreasureBox err:");
+            Log.error(TAG, "openTreasureBox err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1004,7 +1072,7 @@ public class AntSports extends ModelTask {
                 parseRewardsByJSONArrayRewards(jo.getJSONArray("rewards"), 0);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "receiveEvent err:");
+            Log.error(TAG, "receiveEvent err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1035,7 +1103,7 @@ public class AntSports extends ModelTask {
                 Log.other("行走路线🚶🏻‍♂️收获" + rewardsTypeName + "[" + jo.getString("rewardName") + "*" + jo.getInt("count") + "]");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "parseRewardsByJSONArrayRewards err:");
+            Log.error(TAG, "parseRewardsByJSONArrayRewards err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1054,7 +1122,7 @@ public class AntSports extends ModelTask {
                 parseRewardsByJSONArrayRewards(completeRewards, 2);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "parseRewardsByJSONObjectData err:");
+            Log.error(TAG, "parseRewardsByJSONObjectData err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1069,7 +1137,7 @@ public class AntSports extends ModelTask {
                 goingPathId = jo.optString("goingPathId");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryGoingPathId err:");
+            Log.error(TAG, "queryGoingPathId err:");
             Log.printStackTrace(TAG, t);
         }
         return goingPathId;
@@ -1106,7 +1174,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryJoinPathId err:");
+            Log.error(TAG, "queryJoinPathId err:");
             Log.printStackTrace(TAG, t);
         }
         return pathId;
@@ -1122,7 +1190,7 @@ public class AntSports extends ModelTask {
             jo = jo.getJSONObject("userPathStep");
             return !jo.optBoolean("dayLimit");
         } catch (Throwable t) {
-            Log.i(TAG, "checkJoinPathId err:");
+            Log.error(TAG, "checkJoinPathId err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1142,7 +1210,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "joinPath err:");
+            Log.error(TAG, "joinPath err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1172,7 +1240,7 @@ public class AntSports extends ModelTask {
             }
             Status.flagToday("sport::donateCharityCoin");
         } catch (Throwable t) {
-            Log.i(TAG, "canDonateCharityCoinToday err:");
+            Log.error(TAG, "canDonateCharityCoinToday err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1214,7 +1282,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryProjectList err:");
+            Log.error(TAG, "queryProjectList err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1228,7 +1296,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "donate err:");
+            Log.error(TAG, "donate err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1254,7 +1322,7 @@ public class AntSports extends ModelTask {
             }
             Status.flagToday("sport::donateWalk");
         } catch (Throwable t) {
-            Log.i(TAG, "canDonateWalkExchangeToday err:");
+            Log.error(TAG, "canDonateWalkExchangeToday err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -1305,7 +1373,7 @@ public class AntSports extends ModelTask {
             Status.flagToday("sport::donateWalk");
 
         } catch (Throwable t) {
-            Log.i(TAG, "queryWalkStep err:");
+            Log.error(TAG, "queryWalkStep err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1339,7 +1407,7 @@ public class AntSports extends ModelTask {
                 Log.record("文体每日任务" + " " + s);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "userTaskGroupQuery err:");
+            Log.error(TAG, "userTaskGroupQuery err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1393,7 +1461,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "participate err:");
+            Log.error(TAG, "participate err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1433,7 +1501,7 @@ public class AntSports extends ModelTask {
                 Log.i(s);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "userTaskRightsReceive err:");
+            Log.error(TAG, "userTaskRightsReceive err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1472,7 +1540,7 @@ public class AntSports extends ModelTask {
                 Log.i(TAG, jo.getString("resultDesc"));
             }
         } catch (Throwable t) {
-            Log.i(TAG, "pathFeatureQuery err:");
+            Log.error(TAG, "pathFeatureQuery err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1512,7 +1580,7 @@ public class AntSports extends ModelTask {
                 Log.i(s);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "pathMapHomepage err:");
+            Log.error(TAG, "pathMapHomepage err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1527,7 +1595,7 @@ public class AntSports extends ModelTask {
                 Log.i(TAG, jo.toString());
             }
         } catch (Throwable t) {
-            Log.i(TAG, "pathMapJoin err:");
+            Log.error(TAG, "pathMapJoin err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1549,7 +1617,7 @@ public class AntSports extends ModelTask {
                 Log.i(TAG, s);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "tiyubizGo err:");
+            Log.error(TAG, "tiyubizGo err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1565,7 +1633,7 @@ public class AntSports extends ModelTask {
                 stepCount = jo.optInt("stepCount");
             }
         } catch (Throwable th) {
-            Log.i(TAG, "sportsInfo 查询失败:");
+            Log.error(TAG, "sportsInfo 查询失败:");
             Log.printStackTrace(TAG, th);
         }
         // 好友步数榜前3: walk.ranking.dailySteps rank.data[]按步数降序 {steps,userId}
@@ -1588,7 +1656,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "sportsInfo 榜单查询失败:");
+            Log.error(TAG, "sportsInfo 榜单查询失败:");
             Log.printStackTrace(TAG, th);
         }
         Log.info("运动步数🏃[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]今日步数" + Log.n(stepCount) + ";" + top3);
@@ -1699,7 +1767,7 @@ public class AntSports extends ModelTask {
             }
             members.append("我的训练房间").append(Log.n(roomCount)).append("[").append(roomSlots).append("]");
         } catch (Throwable th) {
-            Log.i(TAG, "clubInfo 解析失败:");
+            Log.error(TAG, "clubInfo 解析失败:");
             Log.printStackTrace(TAG, th);
         }
         // 身价前3: queryMemberPriceRanking rank.data[]按身价降序, originBossId为成员uid, price为身价
@@ -1726,7 +1794,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "clubInfo 身价榜查询失败:");
+            Log.error(TAG, "clubInfo 身价榜查询失败:");
             Log.printStackTrace(TAG, th);
         }
         Log.info("抢夺好友⚡[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]运动能量" + Log.n(energyBalance) + ";卡币" + Log.n(coinBalance) + ";健康分" + Log.n(healthScore) + "(" + healthMessage + ");步数" + Log.n(stepCount) + ";" + members + priceTop3);
@@ -1824,7 +1892,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryClubHome err:");
+            Log.error(TAG, "queryClubHome err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1839,7 +1907,7 @@ public class AntSports extends ModelTask {
                 Log.other("好友大战🧊收取" + bubbleType + "获得[" + collectCoin + "运动能量]" + "#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectBubble err:");
+            Log.error(TAG, "collectBubble err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1892,7 +1960,7 @@ public class AntSports extends ModelTask {
             }
 
         } catch (Throwable t) {
-            Log.i(TAG, "trainMember err:");
+            Log.error(TAG, "trainMember err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -1974,7 +2042,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryMemberPriceRanking err:");
+            Log.error(TAG, "queryMemberPriceRanking err:");
             Log.printStackTrace(TAG, t);
         }
         return;
@@ -1992,7 +2060,7 @@ public class AntSports extends ModelTask {
                 return member;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "queryClubMember err:");
+            Log.error(TAG, "queryClubMember err:");
             Log.printStackTrace(TAG, t);
         }
         return null;
@@ -2019,7 +2087,7 @@ public class AntSports extends ModelTask {
                 return false;
             }
         } catch (Throwable t) {
-            Log.i(TAG, "buyMember err:");
+            Log.error(TAG, "buyMember err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -2047,7 +2115,7 @@ public class AntSports extends ModelTask {
                 Log.other("运动好礼🎐兑换[" + itemTitle + "]花费" + valueCoinCount + "运动币");
             }
         } catch (Throwable t) {
-            Log.i(TAG, "trainMember err:");
+            Log.error(TAG, "trainMember err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -2069,7 +2137,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Exception e) {
-            Log.i(TAG, "receiveSpecialPrize err:");
+            Log.error(TAG, "receiveSpecialPrize err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2090,7 +2158,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Exception e) {
-            Log.i(TAG, "takeSign err:");
+            Log.error(TAG, "takeSign err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2117,7 +2185,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Exception e) {
-            Log.i(TAG, "taskReceive err:");
+            Log.error(TAG, "taskReceive err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2141,7 +2209,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Exception e) {
-            Log.i(TAG, "taskSend err:");
+            Log.error(TAG, "taskSend err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2175,7 +2243,7 @@ public class AntSports extends ModelTask {
                 return leftCount >= 5 && currentStar < totalStar;
             }
         } catch (Exception e) {
-            Log.i(TAG, "walkGrid err:");
+            Log.error(TAG, "walkGrid err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2199,7 +2267,7 @@ public class AntSports extends ModelTask {
                 return buildingEnergyFinal - endbuildingEnergyProcess;
             }
         } catch (Exception e) {
-            Log.i(TAG, "build err:");
+            Log.error(TAG, "build err:");
             Log.printStackTrace(TAG, e);
         }
         return 0;
@@ -2234,7 +2302,7 @@ public class AntSports extends ModelTask {
                 return true;
             }
         } catch (Exception e) {
-            Log.i(TAG, "energyReceive err:");
+            Log.error(TAG, "energyReceive err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2256,7 +2324,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Exception e) {
-            Log.i(TAG, "offlineAward err:");
+            Log.error(TAG, "offlineAward err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2283,7 +2351,7 @@ public class AntSports extends ModelTask {
                 rewardList.add(count + unit + name);
             }
         } catch (Exception e) {
-            Log.i(TAG, "parseRewards err:");
+            Log.error(TAG, "parseRewards err:");
             Log.printStackTrace(TAG, e);
         }
         return rewardList;
@@ -2304,7 +2372,7 @@ public class AntSports extends ModelTask {
                 Log.other("悦动健康🚑️领取奖励[" + rewardName + "]#获得[" + energy + "g健康能量]");
             }
         } catch (Exception e) {
-            Log.i(TAG, "pickBubbleTaskEnergy err:");
+            Log.error(TAG, "pickBubbleTaskEnergy err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2409,7 +2477,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Exception e) {
-            Log.i(TAG, "queryBaseInfo err:");
+            Log.error(TAG, "queryBaseInfo err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2460,7 +2528,7 @@ public class AntSports extends ModelTask {
                 queryAndProcessBubbleTasks();
             }
         } catch (Exception e) {
-            Log.i(TAG, "queryBubbleTask err:");
+            Log.error(TAG, "queryBubbleTask err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2521,7 +2589,7 @@ public class AntSports extends ModelTask {
                 page++;
             }
         } catch (Exception e) {
-            Log.i(TAG, "exchangeBenefits err:");
+            Log.error(TAG, "exchangeBenefits err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2542,7 +2610,7 @@ public class AntSports extends ModelTask {
                 return data.getBoolean("canWalk") && starData.getInt("curr") < starData.getInt("count");
             }
         } catch (Exception e) {
-            Log.i(TAG, "canWalkGrid err:");
+            Log.error(TAG, "canWalkGrid err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2557,7 +2625,7 @@ public class AntSports extends ModelTask {
                 return baseMapInfo.getBoolean("newIsLandFlg") && baseMapInfo.getInt("currentPercent") < 100;
             }
         } catch (Exception e) {
-            Log.i(TAG, "canBuild err:");
+            Log.error(TAG, "canBuild err:");
             Log.printStackTrace(TAG, e);
         }
         return false;
@@ -2601,7 +2669,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Exception e) {
-            Log.i(TAG, "processSignIn err:");
+            Log.error(TAG, "processSignIn err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2650,7 +2718,7 @@ public class AntSports extends ModelTask {
                 processTaskCenter();
             }
         } catch (Exception e) {
-            Log.i(TAG, "processTaskCenter err:");
+            Log.error(TAG, "processTaskCenter err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2685,7 +2753,7 @@ public class AntSports extends ModelTask {
                 processBrowseTasks();
             }
         } catch (Exception e) {
-            Log.i(TAG, "processBrowseTasks err:");
+            Log.error(TAG, "processBrowseTasks err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2703,7 +2771,7 @@ public class AntSports extends ModelTask {
                 return Integer.parseInt(data.getString("balance"));
             }
         } catch (Exception e) {
-            Log.i(TAG, "queryUserEnergy err:");
+            Log.error(TAG, "queryUserEnergy err:");
             Log.printStackTrace(TAG, e);
         }
         return 0;
@@ -2738,7 +2806,7 @@ public class AntSports extends ModelTask {
 
             Log.record("悦动健康🚑️执行完成#[" + UserIdMap.getShowName(UserIdMap.getCurrentUid()) + "]");
         } catch (Exception e) {
-            Log.i(TAG, "run err:");
+            Log.error(TAG, "run err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2772,7 +2840,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "healthIslandInfo 能量查询失败:");
+            Log.error(TAG, "healthIslandInfo 能量查询失败:");
             Log.printStackTrace(TAG, th);
         }
         // 当前岛: queryBaseinfo data.mapName/mapId/branchId/newGame
@@ -2788,7 +2856,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "healthIslandInfo 基础信息查询失败:");
+            Log.error(TAG, "healthIslandInfo 基础信息查询失败:");
             Log.printStackTrace(TAG, th);
         }
         // 当前岛详情: queryMapInfoNew data.mapStatus/mapEnergyProcess/Final/stageInfo/buildingConfigInfos
@@ -2824,7 +2892,7 @@ public class AntSports extends ModelTask {
                     }
                 }
             } catch (Throwable th) {
-                Log.i(TAG, "healthIslandInfo 岛屿详情查询失败:");
+                Log.error(TAG, "healthIslandInfo 岛屿详情查询失败:");
                 Log.printStackTrace(TAG, th);
             }
         }
@@ -2856,7 +2924,7 @@ public class AntSports extends ModelTask {
                 }
             }
         } catch (Throwable th) {
-            Log.i(TAG, "healthIslandInfo 地图列表查询失败:");
+            Log.error(TAG, "healthIslandInfo 地图列表查询失败:");
             Log.printStackTrace(TAG, th);
         }
         String statusText = mapStatus;
@@ -2924,7 +2992,7 @@ public class AntSports extends ModelTask {
 
             }
         } catch (Exception e) {
-            Log.i(TAG, "queryMapListSwitch err:");
+            Log.error(TAG, "queryMapListSwitch err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -2941,7 +3009,7 @@ public class AntSports extends ModelTask {
                 return jsonResult.getJSONObject("resultObj").optBoolean("authStatus");
             }
         } catch (Exception e) {
-            Log.i(TAG, "checkAuth err:");
+            Log.error(TAG, "checkAuth err:");
             Log.printStackTrace(TAG, e);
         }
         return false;

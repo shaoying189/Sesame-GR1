@@ -100,9 +100,33 @@ public class AntFarmRpcCall {
         return ApplicationHook.requestString("com.alipay.antfarm.getProjectInfo", args);
     }
 
+    public static String getSoldByProjectInfo(String projectId) {
+        String args = "[{\"projectId\":\"" + projectId + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"ANTFARM\",\"version\":\"12.12.56.8000\"}]";
+        return ApplicationHook.requestString("com.alipay.antfarm.getSoldByProjectInfo", args);
+    }
+
     public static String donation(String activityId, int donationAmount) {
         String args1 = "[{\"activityId\":\"" + activityId + "\",\"donationAmount\":" + donationAmount + "," + "\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"version\":\"" + VERSION + "\"}]";
         return ApplicationHook.requestString("com.alipay.antfarm.donation", args1);
+    }
+
+    public static String donation(String activityId, int donationAmount, String batchId, String projectId, String targetId) throws JSONException {
+        JSONObject args = new JSONObject();
+        args.put("activityId", activityId);
+        args.put("batchId", batchId);
+        args.put("bizCode", "undefined");
+        args.put("businessCoinType", "BENE_SCORE");
+        args.put("cele", 1);
+        args.put("donationAmount", donationAmount);
+        args.put("projectId", projectId);
+        args.put("requestType", "NORMAL");
+        args.put("sceneCode", "ANTFARM");
+        args.put("source", "ANTFARM");
+        args.put("subBizCode", "undefined");
+        args.put("targetId", targetId);
+        args.put("userToken", "");
+        args.put("version", "12.12.56.8000");
+        return ApplicationHook.requestString("com.alipay.antfarm.donation", new JSONArray().put(args).toString());
     }
 
     public static String listFarmTask() {
@@ -138,6 +162,14 @@ public class AntFarmRpcCall {
         }
         String args1 = "[{\"bizKey\":\"" + bizKey + "\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTFARM\",\"source\":\"" + source + "\",\"taskSceneCode\":\"" + taskSceneCode + "\",\"version\":\"" + VERSION + "\"}]";
         return ApplicationHook.requestString("com.alipay.antfarm.doFarmTask", args1);
+    }
+
+    /**
+     * 家庭任务专用：单次尝试（tryCount=1），避免 RPC 桥超时后长时间阻塞循环
+     */
+    public static String doFamilyFarmTask(String bizKey) {
+        String args1 = "[{\"bizKey\":\"" + bizKey + "\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"taskSceneCode\":\"ANTFARM_FAMILY_TASK\",\"version\":\"" + VERSION + "\"}]";
+        return ApplicationHook.requestString("com.alipay.antfarm.doFarmTask", args1, 1, 0);
     }
 
     //{"bizKey":"SHH_liyunrui","requestType":"NORMAL","sceneCode":"ANTFARM","source":"H5","version":"1.8.2302070202.46"}]}
@@ -349,6 +381,16 @@ public class AntFarmRpcCall {
         return ApplicationHook.requestString("com.alipay.antfarm.collectKitchenGarbage", "[{\"requestType\":\"RPC\"," + "\"sceneCode\":\"ANTFARM\",\"source\":\"VILLA\"," + "\"version" + "\":\"unknown\"}]");
     }
 
+    /**
+     * 小鸡厨房零食机：消耗饲料制作面包。
+     * 检测开启字段为 enterKitchen 响应的 snackMachineInfo.enabled，单片消耗 snackMachineInfo.costFood(默认90g)。
+     *
+     * @param count 制作面包片数
+     */
+    public static String makeSnack(int count) {
+        return ApplicationHook.requestString("com.alipay.antfarm.makeSnack", "[{\"count\":" + count + ",\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"version\":\"" + VERSION + "\"}]");
+    }
+
     /* 小鸡大厨(AI厨房) */
     public static final String AI_KITCHEN_TASK_SCENE = "ANTFARM_AI_KITCHEN_TASK";
 
@@ -436,7 +478,12 @@ public class AntFarmRpcCall {
     }
 
     public static String getMallHome(String bizType) {
-        return ApplicationHook.requestString("com.alipay.charitygamecenter.getMallHome", "[{\"bizType\":\"" + bizType + "\",\"pageSize\":10,\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"startIndex\":0}]");
+        return getMallHome(bizType, 0);
+    }
+
+    // 乐园商店分页: 服务端下发hasMore/nextStartIndex, 按startIndex继续查询
+    public static String getMallHome(String bizType, int startIndex) {
+        return ApplicationHook.requestString("com.alipay.charitygamecenter.getMallHome", "[{\"bizType\":\"" + bizType + "\",\"pageSize\":10,\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"startIndex\":" + startIndex + "}]");
     }
 
     public static String getMallItemDetail(String spuId) {

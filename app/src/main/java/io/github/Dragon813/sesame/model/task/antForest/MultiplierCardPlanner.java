@@ -382,6 +382,7 @@ final class MultiplierCardPlanner {
                 }
                 if (!isSuccess(result)) {
                     Log.record("倍卡规划🧮 使用[" + item.propName + "]失败(" + failureText(result) + ")，停止今日规划");
+                    Log.error("倍卡规划🧮 使用[" + item.propName + "]失败(" + failureText(result) + ")，停止今日规划");
                     break;
                 }
 
@@ -406,6 +407,8 @@ final class MultiplierCardPlanner {
                     }
                     if (!isSuccess(result)) {
                         Log.record("倍卡规划🧮 确认使用[" + item.propName + "]失败("
+                                + failureText(result) + ")，停止今日规划");
+                        Log.error("倍卡规划🧮 确认使用[" + item.propName + "]失败("
                                 + failureText(result) + ")，停止今日规划");
                         break;
                     }
@@ -439,7 +442,7 @@ final class MultiplierCardPlanner {
                         + Status.getCountToday(countTag) + "/" + config.dailyLimit);
             }
         } catch (Throwable th) {
-            Log.i(TAG, "planAndUse err:");
+            Log.error(TAG, "planAndUse err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -459,7 +462,7 @@ final class MultiplierCardPlanner {
             return unwrap(new JSONObject(AntForestRpcCall.consumeProp(
                     "robExpandCard", item.propId, item.propType, secondConfirm)));
         } catch (Throwable th) {
-            Log.i(TAG, "consumeProp err:");
+            Log.error(TAG, "consumeProp err:");
             Log.printStackTrace(TAG, th);
             return null;
         }
@@ -568,7 +571,7 @@ final class MultiplierCardPlanner {
                 return new CurrentState(rate, remainMillis / 60000L);
             }
         } catch (Throwable th) {
-            Log.i(TAG, "queryCurrentState err:");
+            Log.error(TAG, "queryCurrentState err:");
             Log.printStackTrace(TAG, th);
         }
         return new CurrentState(0, 0);
@@ -577,12 +580,9 @@ final class MultiplierCardPlanner {
     private static Inventory queryInventory() {
         Inventory inventory = new Inventory();
         try {
-            JSONObject jo = unwrap(new JSONObject(AntForestRpcCall.queryPropList(false)));
-            if (!MessageUtil.checkResultCode(TAG, jo)) {
-                return inventory;
-            }
-            JSONArray forestPropVOList = jo.optJSONArray("forestPropVOList");
-            if (forestPropVOList == null) {
+            // 背包道具分页拉取, 避免只看到首页12个导致误判"没有加速卡"
+            JSONArray forestPropVOList = AntForestV2.getForestPropVOList();
+            if (forestPropVOList.length() == 0) {
                 return inventory;
             }
             for (int i = 0; i < forestPropVOList.length(); i++) {
@@ -619,7 +619,7 @@ final class MultiplierCardPlanner {
                 inventory.add(minutes, rate, holdsNum, new PropItem(propId, propType, propName, expireTime));
             }
         } catch (Throwable th) {
-            Log.i(TAG, "queryInventory err:");
+            Log.error(TAG, "queryInventory err:");
             Log.printStackTrace(TAG, th);
         }
         inventory.sortProps();

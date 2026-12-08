@@ -98,7 +98,7 @@ public class ChickenKitchen {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectDailyFoodMaterial err:");
+            Log.error(TAG, "collectDailyFoodMaterial err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -118,7 +118,7 @@ public class ChickenKitchen {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "collectDailyLimitedFoodMaterial err:");
+            Log.error(TAG, "collectDailyLimitedFoodMaterial err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -141,9 +141,58 @@ public class ChickenKitchen {
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "cook err:");
+            Log.error(TAG, "cook err:");
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    /**
+     * 小鸡厨房零食机：消耗多余饲料制作面包，受「自动做美食」开关控制。
+     * enterKitchen 响应中 snackMachineInfo.enabled 为功能检测开启字段；
+     * 制作数量 = (当前饲料 foodStock - 保留饲料 reserveFood) / 单片消耗 costFood（向下取整）。
+     * 每轮只制作一批（一次 makeSnack 调用），由调用方决定是否循环。
+     *
+     * @param userId      当前用户ID
+     * @param reserveFood 保留饲料数(g)，超出部分才用于制作面包
+     * @return 本轮是否成功制作了面包
+     */
+    public static boolean makeSnackByFeed(String userId, int reserveFood) {
+        try {
+            JSONObject jo = new JSONObject(AntFarmRpcCall.enterKitchen(userId));
+            if (!MessageUtil.checkMemo(TAG, jo)) {
+                return false;
+            }
+            JSONObject snackMachineInfo = jo.optJSONObject("snackMachineInfo");
+            if (snackMachineInfo == null || !snackMachineInfo.optBoolean("enabled", false)) {
+                // 零食机(做面包)功能未解锁
+                return false;
+            }
+            int foodStock = jo.optInt("foodStock", 0);
+            int costFood = snackMachineInfo.optInt("costFood", 90);
+            if (costFood <= 0) {
+                return false;
+            }
+            int excess = foodStock - reserveFood;
+            if (excess <= 0) {
+                return false;
+            }
+            int breadCount = excess / costFood;
+            if (breadCount <= 0) {
+                return false;
+            }
+            JSONObject res = new JSONObject(AntFarmRpcCall.makeSnack(breadCount));
+            if (!MessageUtil.checkMemo(TAG, res)) {
+                Log.i(TAG, res.toString());
+                return false;
+            }
+            Log.farm("小鸡厨房👨🏻‍🍳制作面包[" + res.optInt("snackCount", breadCount) + "]片#消耗饲料[" + (breadCount * costFood) + "g]");
+            TimeUtil.sleep(RandomUtil.delay());
+            return true;
+        } catch (Throwable t) {
+            Log.error(TAG, "makeSnackByFeed err:");
+            Log.printStackTrace(TAG, t);
+        }
+        return false;
     }
 
     private static List<JSONObject> getSortedCuisineList(JSONArray cuisineList) {
@@ -166,14 +215,28 @@ public class ChickenKitchen {
         try {
             List<JSONObject> list = getSortedCuisineList(cuisineList);
             for (int i = 0; i < list.size(); i++) {
-                if (!useFarmFoodOne(list.get(i))) {
+                JSONObject cuisine = list.get(i);
+                // AI厨房(小鸡大厨)菜品(cookbookId 以 AIKitchen 开头)不属于可加速产蛋的「特殊美食」，
+                // 提交 useFarmFood 会被服务端以"食谱未配置"打回，直接跳过避免无效请求
+                if (isAiKitchenCuisine(cuisine)) {
+                    continue;
+                }
+                if (!useFarmFoodOne(cuisine)) {
                     return;
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "useFarmFood err:");
+            Log.error(TAG, "useFarmFood err:");
             Log.printStackTrace(TAG, t);
         }
+    }
+
+    /**
+     * AI厨房(小鸡大厨)做的菜，cookbookId 形如 "AIKitchenSeasonOne"，
+     * 仅用于累计厨神分，不可用于 useFarmFood 加速产蛋。
+     */
+    private static boolean isAiKitchenCuisine(JSONObject cuisine) {
+        return cuisine != null && cuisine.optString("cookbookId", "").startsWith("AIKitchen");
     }
 
     private static Boolean useFarmFoodOne(JSONObject cuisine) {
@@ -199,7 +262,7 @@ public class ChickenKitchen {
             }
             return true;
         } catch (Throwable t) {
-            Log.i(TAG, "useFarmFoodOne err:");
+            Log.error(TAG, "useFarmFoodOne err:");
             Log.printStackTrace(TAG, t);
         }
         return false;
@@ -222,6 +285,13 @@ public class ChickenKitchen {
                     return;
                 }
                 if (!jo.optBoolean("canCook", false)) {
+                    return;
+                }
+                // 单次烹饪消耗饲料(feedCost)，剩余(feedStock)不足时不再提交，避免服务端返回"饲料不足"
+                int aiFeedCost = jo.optInt("feedCost", 0);
+                int aiFeedStock = jo.optInt("feedStock", 0);
+                if (aiFeedCost > 0 && aiFeedStock < aiFeedCost) {
+                    Log.record("小鸡大厨👨🏻‍🍳剩余饲料不足，跳过做美食#剩余[" + aiFeedStock + "g]#单次消耗[" + aiFeedCost + "g]");
                     return;
                 }
                 String seasonId = jo.optString("seasonId", "AIKitchenSeasonOne");
@@ -300,31 +370,34 @@ public class ChickenKitchen {
                     }
                 } else if (strategy == ChickenChefCookStrategy.RICHNESS) {
                     combo = chooseNewAiKitchenCombo(stockList, usedCombos);
-                    if (combo == null && allCombosUsed(stockList, usedCombos)) {
-                        combo = chooseFullComboCombo(stockList, dishes);
-                        if (combo == null) {
-                            Log.record("小鸡大厨👨🏻‍🍳剩余食材不足，跳过做美食#策略["
-                                    + ChickenChefCookStrategy.nickNames[strategy] + "]#原因[全组合下可消耗食材不足3种]");
-                            return;
+                    if (combo == null) {
+                        boolean allUsed = allCombosUsed(stockList, usedCombos);
+                        // 手帐已收录当前库存的全部组合：优先用不影响未精通菜品的食材组合消耗
+                        if (allUsed) {
+                            combo = chooseFullComboCombo(stockList, dishes);
                         }
-                    } else if (combo == null) {
-                        StringBuilder reason = new StringBuilder("手帐已无可用新组合");
-                        if (hasOverstockIngredient(stockList)) {
-                            target = pickMasteryComboDish(dishes, stockList);
-                            if (target == null) {
-                                reason.append("、精通配方食材不足");
+                        // 仍无可用组合时退化：超过3份的食材走精通配方，再取超过3份的前3种消耗，避免有库存却整轮停做
+                        if (combo == null) {
+                            StringBuilder reason = new StringBuilder(allUsed ? "全组合下可消耗食材不足3种" : "手帐已无可用新组合");
+                            if (hasOverstockIngredient(stockList)) {
+                                // 丰富优先走精通兜底：每种食材留3份保障下次凑新组合提升丰富度，仅用超额部分做精通
+                                List<JSONObject> masteryPool = buildRichnessReserveStock(stockList);
+                                target = pickMasteryComboDish(dishes, masteryPool);
+                                if (target == null) {
+                                    reason.append("、精通配方食材不足");
+                                }
+                                combo = target != null ? buildComboFromDish(target, masteryPool) : null;
+                            } else {
+                                reason.append("、无单种食材超过3份");
                             }
-                        } else {
-                            reason.append("、无单种食材超过3份");
-                        }
-                        combo = target != null ? buildComboFromDish(target, stockList) : null;
-                        if (combo == null) {
-                            combo = stockListTop3AboveReserve(stockList);
                             if (combo == null) {
-                                reason.append("、超过3份的食材不足3种");
-                                Log.record("小鸡大厨👨🏻‍🍳剩余食材不足，跳过做美食#策略["
-                                        + ChickenChefCookStrategy.nickNames[strategy] + "]#原因[" + reason + "]");
-                                return;
+                                combo = stockListTop3AboveReserve(stockList);
+                                if (combo == null) {
+                                    reason.append("、超过3份的食材不足3种");
+                                    Log.record("小鸡大厨👨🏻‍🍳剩余食材不足，跳过做美食#策略["
+                                            + ChickenChefCookStrategy.nickNames[strategy] + "]#原因[" + reason + "]");
+                                    return;
+                                }
                             }
                         }
                     }
@@ -373,7 +446,7 @@ public class ChickenKitchen {
                 TimeUtil.sleep(RandomUtil.delay());
             }
         } catch (Throwable t) {
-            Log.i(TAG, "chickenChefCook err:");
+            Log.error(TAG, "chickenChefCook err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -421,7 +494,7 @@ public class ChickenKitchen {
             Log.record("小鸡大厨👨🏻‍🍳风味手帐菜品" + dishes.size() + "道");
             return dishes;
         } catch (Throwable t) {
-            Log.i(TAG, "loadAiKitchenDishes err:");
+            Log.error(TAG, "loadAiKitchenDishes err:");
             Log.printStackTrace(TAG, t);
         }
         return null;
@@ -435,20 +508,33 @@ public class ChickenKitchen {
         return usedCombos;
     }
 
+    /**
+     * 选一道可推进精通度的菜。精通分只累计排名前50菜品的最高分，因此优先提升排名靠后
+     * （分数低、上升空间大）且仍计入精通分的菜品：按最高分降序得到排名后，从第50位开始，
+     * 往第49、48...第1位检测，返回第一道食材齐全、尚未满分的菜。
+     */
     private static AiKitchenDish pickMasteryComboDish(List<AiKitchenDish> dishes, List<JSONObject> stockList) {
         if (dishes == null || dishes.isEmpty()) {
             return null;
         }
-        AiKitchenDish best = null;
-        for (AiKitchenDish dish : dishes) {
+        // 按最高分降序得到菜品排名（rank=1 为最高分），用副本排序避免改动缓存原顺序
+        List<AiKitchenDish> sorted = new ArrayList<>(dishes);
+        Collections.sort(sorted, new Comparator<AiKitchenDish>() {
+            @Override
+            public int compare(AiKitchenDish o1, AiKitchenDish o2) {
+                return o2.highestScore - o1.highestScore;
+            }
+        });
+        // 从排名第50位开始，向第49、48...第1位检测，返回第一道可制作的未满分菜品
+        int startRank = Math.min(50, sorted.size());
+        for (int rank = startRank; rank >= 1; rank--) {
+            AiKitchenDish dish = sorted.get(rank - 1);
             if (dish.highestScore >= 100 || !hasAllIngredients(dish, stockList)) {
                 continue;
             }
-            if (best == null || dish.highestScore > best.highestScore) {
-                best = dish;
-            }
+            return dish;
         }
-        return best;
+        return null;
     }
 
     private static boolean allMasteryFull(List<AiKitchenDish> dishes) {
@@ -627,6 +713,20 @@ public class ChickenKitchen {
         return pool;
     }
 
+    /**
+     * 丰富优先走精通兜底时的可用食材池：每种食材保留 {@link #AI_KITCHEN_EXPLORATION_RESERVE} 份
+     * 留给后续凑新组合提升丰富度，仅超额部分（count > 3）可用于制作精通菜品，避免食材被耗光。
+     */
+    private static List<JSONObject> buildRichnessReserveStock(List<JSONObject> stockList) {
+        List<JSONObject> pool = new ArrayList<>();
+        for (JSONObject item : stockList) {
+            if (item.optInt("count") > AI_KITCHEN_EXPLORATION_RESERVE) {
+                pool.add(item);
+            }
+        }
+        return pool;
+    }
+
     private static List<JSONObject> chooseExplorationCombo(List<JSONObject> stockList, List<AiKitchenDish> dishes,
                                                             Set<String> usedCombos) {
         List<JSONObject> pool = buildExplorationStock(stockList, dishes);
@@ -697,7 +797,7 @@ public class ChickenKitchen {
             }
             Log.info(info.toString());
         } catch (Throwable t) {
-            Log.i(TAG, "chickenChefCookbookInfo err:");
+            Log.error(TAG, "chickenChefCookbookInfo err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -715,6 +815,7 @@ public class ChickenKitchen {
                 return;
             }
             JSONArray ja = jo.getJSONArray("farmTaskList");
+            java.util.Set<String> delegatedKeys = new java.util.LinkedHashSet<>();
             for (int i = 0; i < ja.length(); i++) {
                 jo = ja.getJSONObject(i);
                 String title = jo.optString("title");
@@ -744,7 +845,7 @@ public class ChickenKitchen {
                         final int finalRightsTimesLimit = finalJo.optInt("rightsTimesLimit");
                         final int finalRightsTimes = finalJo.optInt("rightsTimes");
                         String targetUrl = finalJo.optString("targetUrl", finalJo.optString("taskJumpUrl", finalJo.optString("link", "")));
-                        TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntFarmChickenChefTaskList", title, desc, targetUrl, taskStatus)
+                        if (TaskAlternative.handleGameTask(new TaskAlternative.GameTask("AntFarmChickenChefTaskList", title, desc, targetUrl, taskStatus)
                                 .bizKey(bizKey)
                                 .rights(finalRightsTimes, finalRightsTimesLimit)
                                 .taskSceneCode(AntFarmRpcCall.AI_KITCHEN_TASK_SCENE)
@@ -774,7 +875,9 @@ public class ChickenKitchen {
                                         }
                                     }
                                 })
-                                .skipVendorReport(true));
+                                .skipVendorReport(true))) {
+                            delegatedKeys.add(TaskAlternative.firstNonEmpty(taskType, taskId));
+                        }
                     }
                     continue;
                 }
@@ -800,24 +903,53 @@ public class ChickenKitchen {
                     }
                 }
             }
+            if (!delegatedKeys.isEmpty()) {
+                TaskAlternative.pollDelegatedRewards(
+                        () -> {
+                            try {
+                                return new JSONObject(AntFarmRpcCall.listAiKitchenTask()).optJSONArray("farmTaskList");
+                            } catch (Throwable t) {
+                                return null;
+                            }
+                        },
+                        item -> TaskAlternative.firstNonEmpty(item.optString("taskType"), item.optString("taskId")),
+                        item -> {
+                            String itemStatus = item.optString("taskStatus", "TODO");
+                            if (AntFarm.TaskStatus.RECEIVED.name().equals(itemStatus) || "COMPLETED".equals(itemStatus)) {
+                                return true;
+                            }
+                            int itemRightsTimes = item.optInt("rightsTimes", 0);
+                            int itemRightsTimesLimit = item.optInt("rightsTimesLimit", 0);
+                            if (AntFarm.TaskStatus.FINISHED.name().equals(itemStatus) || "TO_RECEIVE".equals(itemStatus)
+                                    || (itemRightsTimesLimit > 0 && itemRightsTimes >= itemRightsTimesLimit)) {
+                                return chickenChefTaskAward(item, item.optString("title"),
+                                        TaskAlternative.firstNonEmpty(item.optString("taskType"), item.optString("taskId")));
+                            }
+                            return false;
+                        },
+                        delegatedKeys, 3, 1500);
+            }
         } catch (Throwable t) {
-            Log.i(TAG, "chickenChefTask err:");
+            Log.error(TAG, "chickenChefTask err:");
             Log.printStackTrace(TAG, t);
         }
     }
 
-    private static void chickenChefTaskAward(JSONObject task, String title, String taskType) {
+    private static Boolean chickenChefTaskAward(JSONObject task, String title, String taskType) {
         try {
             int awardCount = task.optInt("canReceiveAwardCount", task.optInt("awardCount"));
             JSONObject jo = new JSONObject(AntFarmRpcCall.receiveTaskAwardantfarm(awardCount, AntFarmRpcCall.AI_KITCHEN_TASK_SCENE, taskType));
-            if (MessageUtil.checkResultCode(TAG, jo)) {
+            boolean success = MessageUtil.checkResultCode(TAG, jo);
+            if (success) {
                 Log.farm("小鸡大厨🎖️领取[" + title + "]奖励");
             }
             TimeUtil.sleep(1000);
+            return success;
         } catch (Throwable t) {
-            Log.i(TAG, "chickenChefTaskAward err:");
+            Log.error(TAG, "chickenChefTaskAward err:");
             Log.printStackTrace(TAG, t);
         }
+        return false;
     }
 
     private static void chickenChefShareIngredient(JSONObject task, SelectModelField giftFriendListField) {
@@ -875,7 +1007,7 @@ public class ChickenKitchen {
                 TimeUtil.sleep(1000);
             }
         } catch (Throwable t) {
-            Log.i(TAG, "chickenChefShareIngredient err:");
+            Log.error(TAG, "chickenChefShareIngredient err:");
             Log.printStackTrace(TAG, t);
         }
     }
@@ -930,11 +1062,12 @@ public class ChickenKitchen {
                         Log.record("黑白名单🈲小鸡大厨任务自动设置: " + blackListField.getValue());
                     } else {
                         Log.record("小鸡大厨任务黑白名单设置失败");
+                        Log.error("小鸡大厨任务黑白名单设置失败");
                     }
                 }
             }
         } catch (Throwable t) {
-            Log.i(TAG, "initChickenChefTaskListMap err:");
+            Log.error(TAG, "initChickenChefTaskListMap err:");
             Log.printStackTrace(TAG, t);
         }
     }

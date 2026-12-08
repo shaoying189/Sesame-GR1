@@ -11,6 +11,7 @@ import lombok.Getter;
 import io.github.Dragon813.sesame.data.Model;
 import io.github.Dragon813.sesame.data.ModelFields;
 import io.github.Dragon813.sesame.data.ModelType;
+import io.github.Dragon813.sesame.model.base.TaskCommon;
 import io.github.Dragon813.sesame.model.normal.base.BaseModel;
 import io.github.Dragon813.sesame.util.Log;
 import io.github.Dragon813.sesame.util.StringUtil;
@@ -151,6 +152,10 @@ public abstract class ModelTask extends Model {
                 return false;
             }
             stopTask();
+            if (MAIN_TASK_MAP.containsKey(this)) {
+                // 上一个任务线程还没真正退出，不能重复启动同一个任务
+                return false;
+            }
         }
         try {
             if (isEnable() && check()) {
@@ -180,7 +185,14 @@ public abstract class ModelTask extends Model {
         }
         childTaskMap.clear();
         MAIN_THREAD_POOL.remove(mainRunnable);
-        MAIN_TASK_MAP.remove(this);
+        // 主任务线程可能无法立即中断（例如同步任务正在偷能量），此时不能把它从登记表摘除，
+        // 否则 isAllTaskFinished() 会误判任务已结束，导致切号在任务执行中途发生。
+        // 线程真正退出时会在 mainRunnable 的 finally 中自行移除。
+        Thread runningThread = MAIN_TASK_MAP.get(this);
+        if (runningThread == null || !runningThread.isAlive()
+                || runningThread == Thread.currentThread()) {
+            MAIN_TASK_MAP.remove(this);
+        }
     }
 
     public static void startAllTask() {
@@ -188,6 +200,7 @@ public abstract class ModelTask extends Model {
     }
 
     public static void startAllTask(Boolean force) {
+        TaskCommon.resetForestRestrict();
         //自动触发备份配置文件
         if (!Status.hasFlagToday("Config::backup")) {
             FileUtil.backupConfigV2WithRolling(UserIdMap.getCurrentUid());
